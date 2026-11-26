@@ -1,0 +1,6 @@
+G("FF1a_1" -> F End_1)
+G F "FF2a_1"
+G(Eat_1 -> !Think_1)
+F G(Think_1 >= 1)
+G(Eat_2 == 0 || Think_2 == 0)
+G("FF1b_3" -> F "FF2a_3")

@@ -5,15 +5,21 @@
 #ifndef SLAVENODE_H
 #define SLAVENODE_H
 
+#include <chrono>
 #include "gmisc.h"
 
+// Node of a module other than module 0: it builds the state space of its module as driven by the master node
 class SlaveNode : public BaseNode {
 public:
-    SlaveNode(dss::PetriNet  *petri,std::shared_ptr<FiringSyncTransitionService> firing_service);
+    SlaveNode(dss::PetriNet *petri, std::shared_ptr<FiringSyncTransitionService> firing_service);
     auto run() -> void override;
     auto getCurrentMetaState() const -> dss::MetaState *;
+    // The metastate named name becomes the current one; nullptr if there is none
+    auto moveToMetaState(const std::vector<std::string> &name) -> dss::MetaState *;
+
 private:
-    auto command_receiver(const ros2dss::Command & msg) -> void;
+    auto command_receiver(const ros2dss::Command &msg) -> void;
+    auto publishResponse(const std::string &msg) -> void;
 
     rclcpp::Publisher<ros2dss::Response>::SharedPtr m_response_pub;
     ros2dss_project::msg::Response m_response;
@@ -23,9 +29,13 @@ private:
 
     rclcpp::Service<ros2dss::InfoFiring>::SharedPtr m_server_service {};
 
-    void executeService(const std::shared_ptr<ros2dss::InfoFiring::Request>,std::shared_ptr<ros2dss::InfoFiring::Response> );
-};
+    bool m_finalize_requested {false};
+    bool m_finalize_acked {false};
+    std::chrono::steady_clock::time_point m_finalize_ack_time;
 
+    void executeService(const std::shared_ptr<ros2dss::InfoFiring::Request>,
+                        std::shared_ptr<ros2dss::InfoFiring::Response>);
+};
 
 
 #endif //SLAVENODE_H

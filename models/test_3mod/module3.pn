@@ -1,0 +1,23 @@
+Total : 3
+Module : 3
+Places
+	Marquage : 1;
+  c1
+	Marquage : 0;
+   c2
+End
+Transitions
+	   tc,sync2 ;
+End
+Input
+	 tc [ c1 ]
+	 sync2 [ c2 ]
+
+End
+Output
+	 tc [ c2 ]
+	 sync2 [ c1 ]
+End
+Sync
+	sync2
+End

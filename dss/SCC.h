@@ -1,57 +1,53 @@
-#ifndef SCC_H
-#define SCC_H
-#include "misc.h"
+#ifndef DSS_SCC_H
+#define DSS_SCC_H
+
+#include <cstdint>
+#include <string>
+#include <vector>
+#include "Marking.h"
+
 namespace dss {
+    class LocalGraph;
+    class PetriNet;
 
+    /*
+     * A Strongly Connected Component of the local transitions of a local graph (its parent).
+     * It is shared by the metastates having this local graph: what depends on a metastate (sync-closure) is stored
+     * in the metastate.
+     * Its name identifies its markings: the name of its smallest marking (see PetriNet::nameSCCs()). The SCC of a
+     * marking only depends on the marking, so two SCCs have the same name iff they have the same markings, even
+     * when they belong to different local graphs (or to different processes).
+     */
+    class SCC {
+    public:
+        SCC() = default;
+        ~SCC() = default;
+        SCC(const SCC &) = delete;
+        SCC &operator=(const SCC &) = delete;
 
-// This class represents a Strongly Connected Component
-class MetaState;
+        [[nodiscard]] size_t getCount() const { return m_list.size(); }
+        void addState(Marking *m);
+        [[nodiscard]] const std::vector<Marking *> *getListStates() const { return &m_list; }
+        // True if both SCCs contain the same markings (they may belong to distinct local graphs)
+        [[nodiscard]] bool isEqual(const SCC &scc) const;
+        // True if no local transition leaves the SCC. Computed by LocalGraph::computeSCCTarjan()
+        // (synchronisations are not local transitions: they are not taken into account)
+        [[nodiscard]] bool isTerminal() const { return m_terminal; }
+        void setTerminal(bool v) { m_terminal = v; }
 
-class SCC {
-    struct IteratorSucc {
-        explicit IteratorSucc(SCC * ptr):m_ptr(ptr){
-        }
+        [[nodiscard]] LocalGraph *getParent() const { return m_parent; }
+        void setParent(LocalGraph *graph) { m_parent = graph; }
 
-        std::vector<std::pair<SCC * ,Transition*>>::iterator begin() {
-            update();
-            return m_succ.begin();
-        }
-        std::vector<std::pair<SCC * ,Transition*>>::iterator end() { return m_succ.end(); }
-        std::vector<std::pair<SCC * ,Transition*>>& getSuccessors() {
-            update();
-            return m_succ;
-        }
+        [[nodiscard]] const std::string &getName() const { return m_name; }
+        void setName(std::string name) { m_name = std::move(name); }
+        // Kept for compatibility: the name does not depend on the net
+        [[nodiscard]] const std::string &getName(const PetriNet *) const { return m_name; }
+
     private:
-        void update();
-        SCC *m_ptr;
-        std::vector<std::pair<SCC *,Transition*>> m_succ;
+        std::vector<Marking *> m_list;
+        std::string m_name;
+        LocalGraph *m_parent {nullptr};
+        bool m_terminal {};
     };
-
-public:
-    SCC();
-    virtual ~SCC()=default;
-    Marking *findMarking(Marking *m) const;
-    size_t getCount() const;
-    void addState(Marking *m);
-    const vector<Marking *> *getListStates() const;
-    bool isEqual(const SCC &scc);
-    [[nodiscard]] uint32_t getId() const;
-    [[nodiscard]] MetaState *getMetaState() const;
-    void setMetaState(MetaState* ms);
-    string getName(const PetriNet*) const;
-    std::vector<std::pair<SCC * ,Transition*>>::iterator beginSucc() {
-        return m_iterator_succ.begin();
-    }
-    std::vector<std::pair<SCC * ,Transition*>>::iterator endSucc() {
-        return m_iterator_succ.end();
-    }
-    bool operator==(const SCC &o) const;
-private:
-    vector<Marking *> m_list;
-    static uint32_t mCounter;
-    uint32_t mId;
-    MetaState *m_parentMetaState {nullptr};
-    IteratorSucc m_iterator_succ {this};
-};
 }
-#endif // SCC_H
+#endif // DSS_SCC_H

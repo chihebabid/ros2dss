@@ -1,61 +1,64 @@
 import os
 from ament_index_python.packages import get_package_share_directory
-from launch import LaunchDescription
+from launch import LaunchDescription, LaunchContext
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
-from launch import LaunchContext
+
+
+def resolve(path: str, models_dir: str, include_models: bool) -> str:
+    """A file is looked for in the models directory if include_models is set, or if it does not exist as given."""
+    if include_models or (not os.path.isabs(path) and not os.path.exists(path)
+                          and os.path.exists(os.path.join(models_dir, path))):
+        return os.path.join(models_dir, path)
+    return os.path.abspath(path)
+
 
 def generate_nodes(context: LaunchContext, models_dir: str):
     files_string = LaunchConfiguration('files').perform(context)
-    enable_reduction = LaunchConfiguration('enable_reduction').perform(context)
-    include_models = LaunchConfiguration('include_models').perform(context)
-    nodes = []
+    enable_reduction = LaunchConfiguration('enable_reduction').perform(context) == 'true'
+    include_models = LaunchConfiguration('include_models').perform(context) == 'true'
+    formulas = LaunchConfiguration('formulas').perform(context)
+    fairness = LaunchConfiguration('fairness').perform(context) == 'true'
+    dot_output = LaunchConfiguration('dot_output').perform(context) == 'true'
 
-    if files_string:
-        files = [f.strip() for f in files_string.split(',') if f.strip()]
-        for index, filename in enumerate(files):
-            if include_models=='true':
-                file_path = os.path.join(models_dir, filename)
-            else:
-                file_path = filename
-            args = [file_path]
-            if enable_reduction == 'true':
-                args.append('-r')
+    files = [f.strip() for f in files_string.split(',') if f.strip()]
+    if not files:
+        raise RuntimeError("No Petri net file given: use files:=<file1,file2,...>")
 
-            print(f"[DEBUG] Creating node for file: {filename}, enable_reduction={enable_reduction}, index={index}")
-            n_index=index+1
-            node = Node(
-                package='ros2dss_project',
-                executable='ros2dss',
-                output='screen',
-                arguments=args
-            )
-            nodes.append(node)
-    else:
-        print("[DEBUG] No files provided in 'files' argument")
+    options = []
+    if enable_reduction:
+        options.append('-r')
+    if formulas:
+        options += ['--mc', resolve(formulas, models_dir, include_models)]
+    if fairness:
+        options.append('--fairness')
+    if dot_output:
+        options.append('--dot-output')
 
-    return nodes
+    # One node per module: it builds the state space of its module
+    return [Node(package='ros2dss_project', executable='ros2dss', output='screen',
+                 arguments=[resolve(filename, models_dir, include_models)] + options)
+            for filename in files]
+
 
 def generate_launch_description():
-    package_share_dir = get_package_share_directory('ros2dss_project')
-
-    models_dir = os.path.join(package_share_dir, 'models')
-
-    enable_reduction_arg = DeclareLaunchArgument(
-        name='enable_reduction',
-        default_value='false',
-        description='Activate reduction (true/false)'
-    )
-
-    files_arg = DeclareLaunchArgument(
-        name='files',
-        default_value='',
-        description='Comma-separated list of data file names (e.g. file1.pn,file2.pn,...)'
-    )
+    models_dir = os.path.join(get_package_share_directory('ros2dss_project'), 'models')
 
     return LaunchDescription([
-        enable_reduction_arg,
-        files_arg,
-        OpaqueFunction(function=lambda context: generate_nodes(context, models_dir))
+        DeclareLaunchArgument('files', default_value='',
+                              description='Comma-separated list of Petri net files, one per module '
+                                          '(e.g. file1.pn,file2.pn,...)'),
+        DeclareLaunchArgument('enable_reduction', default_value='false',
+                              description='Reduce the metastates by bisimulation (true/false)'),
+        DeclareLaunchArgument('include_models', default_value='false',
+                              description='Look for the files in the installed models directory (true/false); '
+                                          'a file that does not exist as given is looked for there anyway'),
+        DeclareLaunchArgument('formulas', default_value='',
+                              description='LTL\\X properties to check, one formula per line (empty: none)'),
+        DeclareLaunchArgument('fairness', default_value='false',
+                              description='Model checking under fairness of the synchronisations (true/false)'),
+        DeclareLaunchArgument('dot_output', default_value='false',
+                              description='Every node saves the graph of its module in <its file>.dot (true/false)'),
+        OpaqueFunction(function=lambda context: generate_nodes(context, models_dir)),
     ])

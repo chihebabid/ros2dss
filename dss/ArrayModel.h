@@ -9,115 +9,66 @@
 #include <algorithm>
 
 namespace dss {
+    /*
+     * Fixed size array (one element per module), e.g. the name of a metastate: one SCC name per module
+     */
     template<typename T>
     class ArrayModel {
     public:
-        ArrayModel(size_t = 0);
+        explicit ArrayModel(size_t s = 0) : m_data(s ? new T[s] : nullptr), m_size(s) {
+        }
 
-        ArrayModel(const ArrayModel &);
+        ArrayModel(const ArrayModel &other) : m_data(other.m_size ? new T[other.m_size] : nullptr),
+                                              m_size(other.m_size) {
+            std::copy(other.m_data, other.m_data + m_size, m_data);
+        }
 
-        ArrayModel(ArrayModel &&);
+        ArrayModel(ArrayModel &&other) noexcept : m_data(other.m_data), m_size(other.m_size) {
+            other.m_data = nullptr;
+            other.m_size = 0;
+        }
 
-        ArrayModel &operator=(const ArrayModel &);
+        ArrayModel &operator=(const ArrayModel &other) {
+            if (this == &other) return *this;
+            if (m_size != other.m_size) {
+                delete[] m_data;
+                m_size = other.m_size;
+                m_data = m_size ? new T[m_size] : nullptr;
+            }
+            std::copy(other.m_data, other.m_data + m_size, m_data);
+            return *this;
+        }
 
-        ArrayModel &operator=(ArrayModel &&);
+        ArrayModel &operator=(ArrayModel &&other) noexcept {
+            if (this == &other) return *this;
+            delete[] m_data;
+            m_data = other.m_data;
+            m_size = other.m_size;
+            other.m_data = nullptr;
+            other.m_size = 0;
+            return *this;
+        }
 
-        T &operator[](const size_t index);
+        ~ArrayModel() { delete[] m_data; }
 
-        const T &operator[](const size_t index) const;
+        T &operator[](const size_t index) { return m_data[index]; }
 
-        bool operator==(const ArrayModel &) const;
+        const T &operator[](const size_t index) const { return m_data[index]; }
 
-        operator std::vector<T>() const;
+        bool operator==(const ArrayModel &other) const {
+            return m_size == other.m_size && std::equal(m_data, m_data + m_size, other.m_data);
+        }
 
-        size_t size() const;
+        bool operator!=(const ArrayModel &other) const { return !(*this == other); }
 
-        ~ArrayModel();
+        operator std::vector<T>() const { return std::vector<T>(m_data, m_data + m_size); }
+
+        [[nodiscard]] size_t size() const { return m_size; }
 
     private:
-        T *m_data{nullptr};
-        size_t m_size{0};
+        T *m_data {nullptr};
+        size_t m_size {0};
     };
-
-    template <typename T>
-           ArrayModel<T>::~ArrayModel() {
-        if (m_data) delete []m_data;
-    }
-
-    template <typename T>
-    ArrayModel<T>::ArrayModel(size_t s):m_size(s)  {
-        m_data=new T[m_size];
-    }
-
-    template <typename T>
-    T& ArrayModel<T>::operator[](const size_t index) {
-        return m_data[index];
-    }
-
-    template <typename T>
-    const T &ArrayModel<T>::operator[](const size_t index) const {
-        return m_data[index];
-    }
-
-    template <typename T>
-    size_t ArrayModel<T>::size() const {
-        return m_size;
-    }
-
-    template <typename T>
-    bool ArrayModel<T>::operator==(const ArrayModel<T> &other) const {
-        if  (m_size!=other.m_size) return false;
-        for (size_t i{};i<m_size;++i) {
-            if (m_data[i]!=other.m_data[i]) return false;
-        }
-        return true;
-    }
-
-    template <typename T>
-    ArrayModel<T>::ArrayModel(const ArrayModel<T> &other) {
-        m_size=other.m_size;
-        m_data=new T[m_size];
-        for (size_t i{};i<m_size;++i) {
-            m_data[i]=other.m_data[i];
-        }
-    }
-
-    template <typename T>
-    ArrayModel<T>::ArrayModel(ArrayModel<T> &&other) {
-        m_data=other.m_data;
-        m_size=other.m_size;
-        other.m_data=nullptr;
-        other.m_size=0;
-    }
-
-    template <typename T>
-    ArrayModel<T>& ArrayModel<T>::operator=(const ArrayModel<T> &other) {
-        if (this==&other) return *this;
-        for (size_t i{};i<m_size;++i) {
-            m_data[i]=other.m_data[i];
-        }
-        return *this;
-    }
-
-    template <typename T>
-    ArrayModel<T>& ArrayModel<T>::operator=(ArrayModel<T> &&other) {
-        if (this==&other) return *this;
-        if (m_data) delete []m_data;
-        m_data=other.m_data;
-        m_size=other.m_size;
-        other.m_data=nullptr;
-        other.m_size=0;
-        return *this;
-    }
-
-    template <typename T>
-    ArrayModel<T>::operator std::vector<T>() const {
-        std::vector<T> res;
-        for (size_t i{};i<m_size;++i) {
-            res.emplace_back(m_data[i]);
-        }
-        return res;
-    }
 }
 
 

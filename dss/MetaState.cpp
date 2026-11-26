@@ -4,198 +4,126 @@
  *  Created on: 17 sept. 2015
  *      Author: LIP2
  */
-#include "misc.h"
+#include <algorithm>
+#include <iostream>
+#include "MetaState.h"
+#include "NameUtils.h"
 
 namespace dss {
-    MetaState::MetaState() {
-        m_id = m_Counter++;
-    }
+    uint32_t MetaState::m_counter {0};
 
-    MetaState::MetaState(const size_t s): m_metastate_name(s) {
-        m_id = m_Counter++;
-    }
-
-    const vector<Marking *> &MetaState::getListMarkings() const {
-        return m_nodes;
-    }
-
-    /*vector<InternalArc>* MetaState::getListArcs() {
-        return m_graph->getListArcs();
-    }*/
-
-    vector<SCC *> *MetaState::getListSCCs() {
-        return &ml_scc;
-    }
-
-    SCC *MetaState::findSCC(Marking *state) const {
-        for (size_t i{}; i < ml_scc.size(); i++) {
-            const vector<Marking *> *list_states = ml_scc[i]->getListStates();
-            if (std::find(list_states->begin(), list_states->end(), state) != list_states->end()) return ml_scc.at(i);
-        }
-        return nullptr;
-    }
-
-    SCC *MetaState::getInitialSCC() const {
-        return findSCC(m_nodes[0]);
-    }
-
-
-    void MetaState::addSyncArc(ArcSync *sync_arc) {
-        auto res {std::find_if(mArcs.begin(), mArcs.end(), [sync_arc](auto elt) {
-            return *elt== *sync_arc;
-        } )};
-        if (res!=mArcs.end()) {
-            delete sync_arc;
-            return;
-        }
-        sync_arc->setPred(this);
-        mArcs.push_back(sync_arc);
-    }
-
-    vector<ArcSync *> &MetaState::getSyncSucc() {
-        return mArcs;
-    }
-
-    size_t MetaState::getArcCount() const{
-        size_t res {};
-        for (auto elt: m_nodes)
-            res += elt->getListSucc().size();
-        return res;
-    }
-
-    bool MetaState::operator==(MetaState &ms) {
-        if (ms.getListMarkings().size() != getListMarkings().size()) return false;
-        for (auto &elt1: ms.getListMarkings()) {
-            bool found {};
-            for (const auto &elt2: getListMarkings()) {
-                if (*elt1 == *elt2) {
-                    found = true;
-                    break;
-                }
-            }
-            if (!found) return false;
-        }
-        return true;
-    }
-
-    uint32_t MetaState::getId() const {
-        return m_id;
-    }
-
-    uint32_t MetaState::m_Counter{0};
-
-    void MetaState::computeStrongConnectedComponents(Marking *v) {
-        v->index = m_index;
-        v->lowlink = m_index;
-        m_index++;
-        m_stack.push_back(v);
-        v->onstack = true;
-
-        // Consider successors of v
-
-        for (const auto &elt: v->getListSucc()) {
-            Marking *w = elt.second;
-            if (w->index == -1) {
-                computeStrongConnectedComponents(w);
-                v->lowlink = min(v->lowlink, w->lowlink);
-            } else if (w->onstack) v->lowlink = min(v->lowlink, w->index);
-        }
-        // If v is a root node, pop the stack and generate an SCC
-        if (v->lowlink == v->index) {
-            SCC *scc = new SCC();
-            scc->setMetaState(this);
-            Marking *w;
-            do {
-                w = m_stack.back();
-                m_stack.pop_back();
-                w->onstack = false;
-                scc->addState(w);
-            } while (w != v);
-            ml_scc.emplace_back(scc);
-        }
-    }
-
-    Marking *MetaState::existMarking(Marking *marq) {
-        for (const auto &elt: m_nodes) {
-            if (*elt == *marq) return elt;
-        }
-        return nullptr;
-    }
-
-    Marking *MetaState::insertMarking(Marking *m) {
-        Marking *p = existMarking(m);
-        if (!p) m_nodes.push_back(m);
-        return p;
-    }
-
-
-    void MetaState::computeSCCTarjan() {
-        m_index = 0;
-        for (auto &node: m_nodes) {
-            node->onstack = false;
-            node->index = -1;
-            node->lowlink = 0;
-        }
-
-        for (auto &node: m_nodes) {
-            if (node->index == -1) computeStrongConnectedComponents(node);
-        }
-    }
-
-    void MetaState::setSCCName(const string &name, const int pos) {
-        m_metastate_name[pos] = name;
-    }
-
-    std::string &MetaState::getSCCName(const int pos) {
-        return m_metastate_name[pos];
-    }
-
-    void MetaState::setName(const ArrayModel<std::string> &name) {
-        m_metastate_name = name;
+    MetaState::MetaState(LocalGraph *graph, const size_t modules, const size_t module)
+        : m_metastate_name(modules), m_graph(graph), m_id_module(module), m_id(m_counter++) {
     }
 
     void MetaState::setName(const std::vector<std::string> &name) {
-        for (size_t i{};i<name.size();++i) {
-            m_metastate_name[i]=name[i];
+        m_metastate_name = ArrayModel<std::string>(name.size());
+        for (size_t i {}; i < name.size(); ++i) m_metastate_name[i] = name[i];
+    }
+
+    std::string MetaState::toString() const {
+        std::string res {"["};
+        for (size_t i {}; i < m_metastate_name.size(); ++i) {
+            if (i) res.push_back(',');
+            res += m_metastate_name[i];
+        }
+        res.push_back(']');
+        return res;
+    }
+
+    void MetaState::absorbNames(const MetaState &merged) {
+        m_merged_names.push_back(merged.m_metastate_name);
+        m_merged_names.insert(m_merged_names.end(), merged.m_merged_names.begin(), merged.m_merged_names.end());
+    }
+
+    SCC *MetaState::findSCC(const Marking *state) const {
+        // A marking of the local graph of this metastate knows its SCC
+        if (SCC *scc {state->getSCCContainer()}; scc && scc->getParent() == m_graph) return scc;
+        const Marking *same {existMarking(state)};
+        return same ? same->getSCCContainer() : nullptr;
+    }
+
+    SCC *MetaState::findSCCByName(const std::string &name) const {
+        for (const auto scc: m_graph->getListSCCs()) {
+            if (scc->getName() == name) return scc;
+        }
+        return nullptr;
+    }
+
+    size_t MetaState::ArcHash::operator()(const uint32_t pos) const {
+        const ArcSync &arc {ms->m_arcs[pos]};
+        size_t hash {(arc.getLabelId() ^ 0x9e3779b97f4a7c15ULL) * 1099511628211ULL};
+        hash = (hash ^ reinterpret_cast<std::uintptr_t>(arc.getDestination())) * 1099511628211ULL;
+        const uint32_t *product {ms->getSourceProduct(pos)};
+        for (size_t i {}; i < ms->m_metastate_name.size(); ++i) hash = (hash ^ product[i]) * 1099511628211ULL;
+        return hash;
+    }
+
+    bool MetaState::ArcEqual::operator()(const uint32_t a, const uint32_t b) const {
+        const ArcSync &arc_a {ms->m_arcs[a]}, &arc_b {ms->m_arcs[b]};
+        if (arc_a.getLabelId() != arc_b.getLabelId() || arc_a.getDestination() != arc_b.getDestination()) return false;
+        const size_t modules {ms->m_metastate_name.size()};
+        return std::equal(ms->getSourceProduct(a), ms->getSourceProduct(a) + modules, ms->getSourceProduct(b));
+    }
+
+    void MetaState::addSyncArc(const ArrayModel<std::string> &source, const std::string &label,
+                               MetaState *destination) {
+        auto &names {NameTable::instance()};
+        const uint32_t label_id {names.intern(label)};
+        // The candidate arc is appended, then removed if an equal one exists
+        const auto pos {static_cast<uint32_t>(m_arcs.size())};
+        m_arcs.emplace_back(destination, label_id, nullptr);
+        for (size_t i {}; i < source.size(); ++i) m_source_products.push_back(names.intern(source[i]));
+        if (!m_arcs_index.insert(pos).second) {
+            m_arcs.pop_back();
+            m_source_products.resize(m_source_products.size() - source.size());
+            return;
+        }
+        if (label_id != NameTable::tau_id) {
+            SCC *source_scc {findSCCByName(source[m_id_module])};
+            if (!source_scc) {
+                std::cerr << "MetaState " << toString() << ": no SCC named " << source[m_id_module]
+                          << " for the arc labelled " << label << "\n";
+            }
+            m_arcs.back() = ArcSync(destination, label_id, source_scc);
         }
     }
 
-    /*
-     * @brief getName
-     * @return the name of a metastate
-     */
-    ArrayModel<string> MetaState::getName() const {
-        return m_metastate_name;
+    void MetaState::clearSyncArcs() {
+        std::unordered_set<uint32_t, ArcHash, ArcEqual>(0, ArcHash {this}, ArcEqual {this}).swap(m_arcs_index);
+        std::vector<ArcSync>().swap(m_arcs);
+        std::vector<uint32_t>().swap(m_source_products);
     }
 
-    std::string MetaState::toString()  {
-        std::string  strbuf{"["};
-        for (size_t i{};i<m_metastate_name.size();++i) {
-            strbuf=strbuf+m_metastate_name[i];
-            strbuf+=std::string{","};
+    size_t MetaState::compactSyncArcs() {
+        std::unordered_set<uint32_t, ArcHash, ArcEqual>(0, ArcHash {this}, ArcEqual {this}).swap(m_arcs_index);
+        std::vector<uint32_t>().swap(m_source_products);
+        // Equal for the module: same label, same source SCC of the module, same destination
+        struct Key {
+            uint32_t label;
+            const SCC *scc;
+            const MetaState *destination;
+            bool operator==(const Key &) const = default;
+        };
+        struct KeyHash {
+            size_t operator()(const Key &k) const {
+                size_t hash {(k.label ^ 0x9e3779b97f4a7c15ULL) * 1099511628211ULL};
+                hash = (hash ^ reinterpret_cast<std::uintptr_t>(k.scc)) * 1099511628211ULL;
+                return (hash ^ reinterpret_cast<std::uintptr_t>(k.destination)) * 1099511628211ULL;
+            }
+        };
+        const size_t before {m_arcs.size()};
+        std::unordered_set<Key, KeyHash> seen;
+        seen.reserve(before);
+        size_t kept {};
+        for (size_t read {}; read < before; ++read) {
+            const ArcSync &arc {m_arcs[read]};
+            if (seen.insert({arc.getLabelId(), arc.getSourceSCC(), arc.getDestination()}).second) {
+                m_arcs[kept++] = arc;
+            }
         }
-        strbuf[strbuf.size()-1]=']';
-        return strbuf;
-    }
-
-    Marking* MetaState::getInitialMarking() const {
-        return m_nodes[0];
-    }
-
-    bool MetaState::isEquivalent(const ArrayModel<string>& name)  const {
-        return m_equivalence.findMetaState(name);
-    }
-
-
-    EquivalenceMS &MetaState::getEquivalence() {
-        return m_equivalence;
-    }
-
-    bool MetaState::getProcessedReduction() const {
-        return m_processed_reduction;
-    }
-
-    void MetaState::setProcessedReduction(const bool v) {
-        m_processed_reduction=v;
+        m_arcs.erase(m_arcs.begin() + static_cast<std::ptrdiff_t>(kept), m_arcs.end());
+        m_arcs.shrink_to_fit();
+        return before - m_arcs.size();
     }
 }

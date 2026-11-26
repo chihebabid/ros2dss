@@ -1,0 +1,26 @@
+Total : 3
+Module : 2
+Places
+	Marquage : 1;
+   b1
+	Marquage : 0;
+   b2,b3,b4
+End
+Transitions
+	   tb1,tb2,sync1,sync2 ;
+End
+Input
+   tb1 [ b1  ]
+   tb2  [ b4 ]
+   sync1 [ b1  ]
+   sync2 [ b3  ]
+End
+Output
+   tb1 [ b2  ]
+   tb2  [ b3 ]
+   sync1 [  b3 ]
+   sync2 [ b4  ]
+End
+Sync
+	sync1, sync2
+End

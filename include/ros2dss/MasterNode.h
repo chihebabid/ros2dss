@@ -4,29 +4,35 @@
 
 #ifndef MASTERNODE_H
 #define MASTERNODE_H
+#include <chrono>
 #include "gmisc.h"
 
-
+/*
+ * Node of module 0: it builds its own state space and drives the construction of the DSS (depth-first search on the
+ * products of metastates). Once the DSS is built, it waits for the other nodes to finalise their state space and to
+ * check their properties, then it prints the statistics of the DSS and the results of the properties.
+ */
 class MasterNode : public BaseNode {
     enum class state_t {
-        GET_SYNC_FUSION, INIT,BUILD_INITIAL_META_STATE,BUILD_META_STATE,SEND_METASTATE_NAME,POP_METASTATE,PREPARE_COMPUTE_SYNC,
-        COMPUTE_SYNC, FIRE_SYNC, PROCESS_FIRE_SYNC_FINISH, TERMINATE_BUILDING
+        GET_SYNC_FUSION, INIT, BUILD_INITIAL_META_STATE, BUILD_META_STATE, SEND_METASTATE_NAME, POP_METASTATE,
+        FINALIZE, WAIT_FINALIZE, TERMINATE
     };
+
 public:
-    MasterNode(dss::PetriNet  *petri,std::shared_ptr<rclcpp::executors::MultiThreadedExecutor> _executor);
+    MasterNode(dss::PetriNet *petri, std::shared_ptr<rclcpp::executors::MultiThreadedExecutor> _executor);
     auto run() -> void override;
 
-
 private:
-    auto response_receiver(const ros2dss::Response & msg) ->void;
+    auto response_receiver(const ros2dss::Response &msg) -> void;
 
     auto buildInitialMetaState() -> void;
-    auto computeEnabledSyncTransitions() -> void;
     auto statemachineMoveToState(const state_t state) -> void;
-    auto fireSyncTransition() -> bool ;
-    auto executeFireSyncTransitionRequest(const uint32_t id_server, const string &transition) -> std::vector<dss::firing_sync_t> ;
-
-    auto addFiringInfoRequest(const std::vector<std::string>& startProduct,const std::vector<std::string> &targetMS,const string &transition,bool is_new) -> void;
+    // Build the sync arcs leaving the current metastate, with the other modules
+    auto exploreMetaState() -> void;
+    auto sendFiringInfoRequest(const std::shared_ptr<ros2dss::InfoFiring::Request> &request) -> void;
+    auto publishCommand(const std::string &cmd) -> void;
+    // Print the statistics of the DSS and the results of the properties (all the modules)
+    auto printReport() -> void;
 
     rclcpp::Publisher<ros2dss::Command>::SharedPtr m_command_pub;
     std::shared_ptr<rclcpp::executors::MultiThreadedExecutor> m_executor;
@@ -36,18 +42,18 @@ private:
     rclcpp::Subscription<ros2dss::Response>::SharedPtr m_response_sub;
     state_t m_current_state {state_t::INIT};
 
-
     AckManage m_ack_modules; // Used to check that all ACK are received
 
     dss::ArrayModel<std::string> m_metastate_building_name; // Used to store the name of the metastate being built
-    std::stack<dss::MetaState*> m_meta_states_stack; // Used to store the metastates
-    std::vector<std::string> ml_enabled_fusion_sets; // Used to store the enabled fusion sets
+    std::stack<dss::MetaState *> m_meta_states_stack; // Used to store the metastates
 
-    std::vector<std::shared_ptr<rclcpp::Client<ros2dss::InfoFiring>>> ml_clients_firing_info; // Used to store the clients for firing info
+    std::vector<std::shared_ptr<rclcpp::Client<ros2dss::InfoFiring>>> ml_clients_firing_info;
     std::vector<std::shared_ptr<rclcpp::Client<ros2dss::FiringSyncTransitionSrv>>> ml_client_firing_service;
 
+    std::chrono::steady_clock::time_point m_start;
+    std::vector<dss::ModuleStats> ml_module_stats;                  // Statistics of every module
+    std::vector<std::vector<dss::PropertyResult>> ml_module_results; // Results of the properties of every module
 };
-
 
 
 #endif //MASTERNODE_H

@@ -1,65 +1,86 @@
-// BitsVector.h: interface for the BitsVector class.
-//
-//////////////////////////////////////////////////////////////////////
+#ifndef DSS_MARKING_H
+#define DSS_MARKING_H
 
-#if !defined(AFX_BITSVECTOR_H__FCB7EB69_05AC_41F8_9A21_7807D91657A0__INCLUDED_)
-#define AFX_BITSVECTOR_H__FCB7EB69_05AC_41F8_9A21_7807D91657A0__INCLUDED_
-
-#if _MSC_VER > 1000
-#pragma once
-
-#endif // _MSC_VER > 1000
-
-
-
-
-using namespace std;
-typedef unsigned char Octet;
-
+#include <cstddef>
+#include <cstdint>
+#include <iosfwd>
+#include <utility>
+#include <vector>
 
 namespace dss {
     class Transition;
-
     class SCC;
-class Marking {
-public:
-    int index; // Used in Tarjan algorithm
-    int lowlink; // Used in Tarjan algorithm
-    bool onstack; // Used in Tarjan algorithm
-    Marking &operator=(const Marking &newvec);
 
-    Marking(const Marking &value);
+    /*
+     * A marking of the Petri net of the module: one token count per place, stored on 8 bits.
+     * It is also a node of a local reachability graph (LocalGraph): it knows its successors by local transitions
+     * and the SCC containing it.
+     */
+    class Marking {
+    public:
+        using token_t = unsigned char;
+        using succ_list_t = std::vector<std::pair<Transition *, Marking *>>;
 
-    Octet get8BitsValue(const int index) const;
+        // Marking of place_count places, all empty
+        explicit Marking(size_t place_count = 0);
 
-    bool operator==(const Marking &newvec) const {
-        return m_data==newvec.m_data;
-    }
+        // Copy only copies the token counts: the copy is a new node without successors nor SCC
+        Marking(const Marking &other);
 
+        // Only assigns the token counts: successors and SCC of this node are left unchanged
+        Marking &operator=(const Marking &other);
 
+        Marking(Marking &&) noexcept = default;
 
-    void add8BitsValue(const Octet val,const int index);
+        Marking &operator=(Marking &&) noexcept = default;
 
-    void addSucc(Transition *, Marking *);
+        ~Marking() = default;
 
-    vector<pair<Transition *, Marking *>> &getListSucc();
+        [[nodiscard]] size_t getPlaceCount() const { return m_data.size(); }
 
-    explicit Marking(const size_t);
-    ~Marking()=default;
+        [[nodiscard]] token_t getTokens(size_t place) const { return m_data[place]; }
 
-    SCC *getSCCContainer() const;
-    void setSCCContainer(SCC *c);
-    friend ostream &operator<<(ostream &stream, const Marking &);
+        // @throws std::overflow_error if tokens does not fit on 8 bits
+        void setTokens(size_t place, uint32_t tokens);
 
-private:
-    MarkingArray m_data;
-    vector<pair<Transition *, Marking *>> ml_succ;
-    SCC *m_sccContainer;
-};
+        bool operator==(const Marking &other) const { return m_data == other.m_data; }
+
+        // Hash of the token counts (consistent with operator==)
+        [[nodiscard]] size_t hash() const;
+
+        void addSucc(Transition *t, Marking *m) { m_succ.emplace_back(t, m); }
+
+        succ_list_t &getListSucc() { return m_succ; }
+
+        [[nodiscard]] const succ_list_t &getListSucc() const { return m_succ; }
+
+        [[nodiscard]] SCC *getSCCContainer() const { return m_scc_container; }
+
+        void setSCCContainer(SCC *c) { m_scc_container = c; }
+
+        // Position of the marking in its local graph (insertion order), set by LocalGraph::insertMarking()
+        [[nodiscard]] uint32_t getPosition() const { return m_position; }
+
+        void setPosition(uint32_t position) { m_position = position; }
+
+        // Prints the token counts, e.g. (1,0,2)
+        friend std::ostream &operator<<(std::ostream &stream, const Marking &m);
+
+        // Functors to store Marking pointers in hashed containers, compared by token counts
+        struct PtrHash {
+            size_t operator()(const Marking *m) const { return m->hash(); }
+        };
+
+        struct PtrEqual {
+            bool operator()(const Marking *a, const Marking *b) const { return *a == *b; }
+        };
+
+    private:
+        std::vector<token_t> m_data;
+        succ_list_t m_succ;
+        SCC *m_scc_container {nullptr};
+        uint32_t m_position {};
+    };
 }
 
-
-
-
-
-#endif // !defined(AFX_BITSVECTOR_H__FCB7EB69_05AC_41F8_9A21_7807D91657A0__INCLUDED_)
+#endif // DSS_MARKING_H

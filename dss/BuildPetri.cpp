@@ -2,6 +2,7 @@
 // Created by chiheb on 14/12/24.
 //
 
+#include <iostream>
 #include "misc.h"
 
 // ConstructPetriFromFile.cpp: implementation of the ConstructPetriFromFile class.
@@ -190,10 +191,11 @@ namespace dss {
                     petri->getManageTransitionFusionSet()->add_fusion_set(t,0);
                 }
             }
+            fclose(fp);
+            fp = nullptr;
         } else {
-            cout << "Error: can't open file";
+            std::cerr << "Error: can't open file " << m_nom_fichier << std::endl;
         }
-        fclose(fp);
         return petri;
     }
 
@@ -202,12 +204,12 @@ namespace dss {
         const std::string separateur {",;(:)"s};
         std::string chaine;
         int c {};
-        while (c <= (char) 32 || separateur.find_first_of(c) != -1) {
+        while (c != EOF && (c <= 32 || separateur.find_first_of(static_cast<char>(c)) != std::string::npos)) {
             c = fgetc(fp);
         }
         bool quit = false;
         while (c > 32 && !quit) {
-            if (separateur.find_first_of(c) != -1) {
+            if (separateur.find_first_of(static_cast<char>(c)) != std::string::npos) {
                 quit = true;
             } else {
                 chaine += c;

@@ -4,6 +4,14 @@
 
 #ifndef MANAGETRANSITIONFUSIONSET_H
 #define MANAGETRANSITIONFUSIONSET_H
+#include <cstdint>
+#include <list>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+using std::set;
+using std::string;
 
 
 namespace dss {

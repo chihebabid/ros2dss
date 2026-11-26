@@ -11,6 +11,8 @@ SyncTransitionService::SyncTransitionService(dss::PetriNet  *petri):Node("sync_t
     if (petri->getPetriID()==0) {
        m_server=create_service<ros2dss::SyncTransition>("sync_transitions",std::bind(&SyncTransitionService::syncTransitionsService,this,_1,_2));
        LOG_INFO(rclcpp::get_logger("rclcpp"), "Server service for syncing transitions is created...\n");
+       // A single module: no other module to wait for
+       if (m_petri->getModulesCount()<=1) m_should_shutdown=true;
     }
     else { // Creating client for the service
         auto client {create_client<ros2dss::SyncTransition>("sync_transitions")};
@@ -42,7 +44,7 @@ void SyncTransitionService::syncTransitionsService(const std::shared_ptr<ros2dss
 	LOG_INFO(rclcpp::get_logger("rclcpp"), "Received transitions from %d:\n",request->id);
     auto manageFusion {m_petri->getManageTransitionFusionSet()};
    	for (auto &t : request->transitions) {
-    	LOG_INFO(rclcpp::get_logger("rclcpp"), t.c_str());
+    	LOG_INFO(rclcpp::get_logger("rclcpp"), "%s", t.c_str());
         manageFusion->add_fusion_set(t,request->id);
    	}
     if (m_request_count==m_petri->getModulesCount()-1) {

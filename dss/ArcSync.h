@@ -1,41 +1,51 @@
-/*
- * ArcSync.h
- *
- *  Created on: 29 sept. 2015
- *      Author: biba
- */
+#ifndef DSS_ARCSYNC_H
+#define DSS_ARCSYNC_H
 
-#ifndef ARCSYNC_H_
-#define ARCSYNC_H_
-#include "misc.h"
+#include <cstdint>
+#include <string>
+#include "NameTable.h"
 
 namespace dss {
+    class MetaState;
+    class SCC;
 
-class ArcSync {
-public:
-    ArcSync(ArrayModel<string>, MetaState *destination,const std::string& transition);
+    /*
+     * A synchronisation arc leaving a metastate of the module.
+     *  - its source product: the name of an SCC per module, "-" (any SCC) for the modules that do not take part in
+     *    the synchronisation. It is kept by the metastate (see MetaState::getSourceProduct()), only until the arcs
+     *    are compacted;
+     *  - its label: the name of the fused transition if the module takes part in it, "-" (tau) otherwise. Seen from
+     *    a module that does not take part, the synchronisations are indistinguishable: with the same label, the
+     *    reduction by bisimulation can merge more metastates;
+     *  - its destination metastate.
+     * The component of the module in the source product is resolved into an SCC of the source metastate.
+     * The label is an id of the NameTable: an arc only holds three words.
+     */
+    class ArcSync {
+    public:
+        static inline const std::string tau {"-"};
 
-    ArcSync()=default;
-    virtual ~ArcSync()=default;
+        ArcSync(MetaState *destination, const uint32_t label, SCC *source_scc)
+            : m_destination(destination), m_source_scc(source_scc), m_label(label) {
+        }
 
-    std::string& getTransitionName();
-    bool operator==(const ArcSync &o) const;
-    void setDestination(MetaState *destination);
+        [[nodiscard]] const std::string &getTransitionName() const { return NameTable::instance().name(m_label); }
+        [[nodiscard]] uint32_t getLabelId() const { return m_label; }
 
-    void setData(ArrayModel<string> source, const std::string& transition, MetaState *destination);
+        // True if the module of the metastate of the arc takes part in the synchronisation
+        [[nodiscard]] bool isSynchronised() const { return m_label != NameTable::tau_id; }
 
-    MetaState *getMetaStateDest();
+        // SCC of the module in the source product, nullptr if the module does not take part ("-")
+        [[nodiscard]] SCC *getSourceSCC() const { return m_source_scc; }
 
-    ArrayModel<string> *getStartProduct();
+        [[nodiscard]] MetaState *getMetaStateDest() const { return m_destination; }
+        [[nodiscard]] MetaState *getDestination() const { return m_destination; }
+        void setDestination(MetaState *destination) { m_destination = destination; }
 
-    void setPred(MetaState *pred);
-    MetaState* getPred() const;
-private:
-    std::string m_fusion;
-    ArrayModel<string> m_source;
-    MetaState *m_destination{};
-    MetaState *m_pred{};
-};
-
+    private:
+        MetaState *m_destination;
+        SCC *m_source_scc;
+        uint32_t m_label;
+    };
 }
-#endif /* ARCSYNC_H_ */
+#endif // DSS_ARCSYNC_H

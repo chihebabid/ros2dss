@@ -9,7 +9,11 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
-#include "misc.h"
+#include <cstdint>
+#include <vector>
+#include "Node.h"
+#include "Place.h"
+using std::vector;
 namespace dss {
 struct transition_t {
     Place *place {};
@@ -57,6 +61,10 @@ public:
 
     bool isLocallyFirable() const;
 
+    [[nodiscard]] const vector<transition_t> &getInputPlaces() const { return ml_input_places; }
+
+    [[nodiscard]] const vector<transition_t> &getOutputPlaces() const { return ml_output_places; }
+
     Transition()=default;
     Transition(const Transition &o)=default;
     Transition& operator=(const Transition&)=delete;
@@ -64,8 +72,8 @@ public:
     virtual ~Transition()=default;
 
 private:
-    int m_petri_num;
-    int m_code;
+    int m_petri_num {};
+    int m_code {};
     bool m_sync {false};
     vector<transition_t> ml_input_places;
     vector<transition_t> ml_output_places;

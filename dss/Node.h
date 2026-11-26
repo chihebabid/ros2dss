@@ -9,7 +9,8 @@
 #pragma once
 #endif // _MSC_VER > 1000
 
-#include "misc.h"
+#include <string>
+using std::string;
 
 namespace dss {
     class Node {

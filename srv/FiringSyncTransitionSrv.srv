@@ -1,3 +1,6 @@
-string transition
+# The module moves to its metastate named source_product and fires all its sync transitions enabled in it
+string[] source_product
 ---
+bool found               # False if the module has no metastate with this name
 Firing[] lfiring
+string[] terminal_sccs   # Terminal SCCs of the metastate

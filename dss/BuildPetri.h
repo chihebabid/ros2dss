@@ -4,7 +4,9 @@
 
 #ifndef BUILDPETRI_H
 #define BUILDPETRI_H
-#include "misc.h"
+#include <cstdio>
+#include <string>
+#include "PetriNet.h"
 
 namespace dss {
     class BuildPetri {

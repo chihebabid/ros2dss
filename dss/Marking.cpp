@@ -1,58 +1,41 @@
-// Marking.cpp: implementation of the Marking class.
-//
-//////////////////////////////////////////////////////////////////////
-
-
-#include "misc.h"
+#include <limits>
+#include <ostream>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include "Marking.h"
 
 namespace dss {
-    Marking::Marking(const size_t size) : m_data(size), m_sccContainer(nullptr) {
+    Marking::Marking(const size_t place_count) : m_data(place_count) {
     }
 
-
-
-
-    void Marking::add8BitsValue(const Octet val, const int index) {
-        m_data[index] = val;
+    Marking::Marking(const Marking &other) : m_data(other.m_data) {
     }
 
-
-    Octet Marking::get8BitsValue(const int index) const {
-        return m_data[index];
-    }
-
-    Marking::Marking(const Marking &value): m_data(value.m_data) {
-    }
-
-
-    Marking &Marking::operator=(const Marking &newvec) {
-        if (this == &newvec) return *this;
-        this->m_data = newvec.m_data;
+    Marking &Marking::operator=(const Marking &other) {
+        m_data = other.m_data;
         return *this;
     }
 
-    void Marking::addSucc(Transition *t, Marking *m) {
-        ml_succ.push_back(pair<Transition *, Marking *>(t, m));
-    }
-
-    vector<pair<Transition *, Marking *> > &Marking::getListSucc() {
-        return ml_succ;
-    }
-
-    SCC *Marking::getSCCContainer() const {
-        return m_sccContainer;
-    }
-
-    void Marking::setSCCContainer(SCC *c) {
-        m_sccContainer = c;
-    }
-
-    ostream &operator<<(ostream &stream, const Marking &m) {
-        for (auto elt: m.ml_succ) {
-            Transition *t = elt.first;
-            stream << t->getName();
-            stream << "\n";
+    void Marking::setTokens(const size_t place, const uint32_t tokens) {
+        if (tokens > std::numeric_limits<token_t>::max()) {
+            throw std::overflow_error("Marking: " + std::to_string(tokens) + " tokens in place " + std::to_string(place)
+                                      + " (at most " + std::to_string(std::numeric_limits<token_t>::max()) +
+                                      " are supported)");
         }
-        return stream;
+        m_data[place] = static_cast<token_t>(tokens);
+    }
+
+    size_t Marking::hash() const {
+        return std::hash<std::string_view>{}({reinterpret_cast<const char *>(m_data.data()), m_data.size()});
+    }
+
+    std::ostream &operator<<(std::ostream &stream, const Marking &m) {
+        stream << '(';
+        for (size_t place{}; place < m.m_data.size(); ++place) {
+            if (place) stream << ',';
+            stream << static_cast<unsigned>(m.m_data[place]);
+        }
+        return stream << ')';
     }
 }

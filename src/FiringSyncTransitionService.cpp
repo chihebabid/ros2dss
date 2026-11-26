@@ -6,50 +6,51 @@
 using std::placeholders::_1;
 using std::placeholders::_2;
 
-FiringSyncTransitionService::FiringSyncTransitionService(dss::PetriNet  *petri):Node("firing_sync_transitions"+std::to_string(petri->getPetriID())),m_petri(petri) {
-        std::string service_name {"firing_sync_transitions_service"+std::to_string(m_petri->getPetriID())};
-        m_server_firing_service=create_service<ros2dss::FiringSyncTransitionSrv>(std::move(service_name),std::bind(&FiringSyncTransitionService::firingSyncTransitionsService,this,_1,_2));
+FiringSyncTransitionService::FiringSyncTransitionService(dss::PetriNet *petri): Node(
+        "firing_sync_transitions" + std::to_string(petri->getPetriID())), m_petri(petri) {
+    std::string service_name{"firing_sync_transitions_service" + std::to_string(m_petri->getPetriID())};
+    m_server_firing_service = create_service<ros2dss::FiringSyncTransitionSrv>(
+        std::move(service_name), std::bind(&FiringSyncTransitionService::firingSyncTransitionsService, this, _1, _2));
 }
 
-void FiringSyncTransitionService::firingSyncTransitionsService(const std::shared_ptr<ros2dss::FiringSyncTransitionSrv::Request> req,
-                                  std::shared_ptr<ros2dss::FiringSyncTransitionSrv::Response> resp) {
-    LOG_INFO(rclcpp::get_logger("Service firing sync: "), "Service request firing transition %s",req->transition.c_str());
-    auto _result {m_petri->fireSync(req->transition, m_slave_node->getCurrentMetaState())};
-    //ml_firing_sync_transitions.insert(_result.begin(),_result.end());
-    ml_firing_sync_transitions=_result;
-    /*
-     if (ml_firing_sync_transitions.empty()) LOG_INFO(rclcpp::get_logger("rclcpp"),"res: is empty");
-    else LOG_INFO(rclcpp::get_logger("Service firing sync: "),"res: is not empty");
-    for (const auto & t : ml_firing_sync_transitions) {
-        LOG_INFO(rclcpp::get_logger("Service firing sync: "),"Source metastate: %s",t.getSCCSource()->getMetaState()->toString().c_str());
-        LOG_INFO(rclcpp::get_logger("Service firing sync: "),"Transition fusion name: %s",t.getTransition().c_str());
-        LOG_INFO(rclcpp::get_logger("Service firing sync: "),"Dest metastate: %s",t.getDestSCC()->getMetaState()->toString().c_str());
+void FiringSyncTransitionService::firingSyncTransitionsService(
+    const std::shared_ptr<ros2dss::FiringSyncTransitionSrv::Request> req,
+    std::shared_ptr<ros2dss::FiringSyncTransitionSrv::Response> resp) {
+    ml_firings.clear();
+    m_petri->clearPendingGraphs();
+    const dss::MetaState *ms {m_slave_node->moveToMetaState(req->source_product)};
+    resp->found = ms != nullptr;
+    if (!ms) {
+        RCLCPP_ERROR(get_logger(), "Didn't find requested metastate %s !",
+                     dss::vectorToStdString(req->source_product).c_str());
+        return;
     }
-    */
-
-    for (const auto & t : ml_firing_sync_transitions) {
-      ros2dss::Firing f;
-      f.source=t.getSCCSource()->getName(m_petri);
-      f.target=t.getDestSCC()->getName(m_petri);
-      resp->lfiring.emplace_back(f);
+    for (const auto scc: *ms->getListSCCs()) {
+        if (scc->isTerminal()) resp->terminal_sccs.push_back(scc->getName());
+    }
+    for (const auto &transition: m_petri->getSyncEnabled(ms)) {
+        auto &firings {ml_firings[transition]};
+        firings = m_petri->fireSync(transition, ms);
+        for (const auto &f: firings) {
+            ros2dss::Firing firing;
+            firing.transition = transition;
+            firing.source = f.source->getName();
+            firing.target = f.target;
+            resp->lfiring.emplace_back(std::move(firing));
+        }
     }
 }
-
 
 void FiringSyncTransitionService::setNode(SlaveNode *node) {
-    m_slave_node=node;
+    m_slave_node = node;
 }
 
-const std::set<dss::FiringSyncTransition>& FiringSyncTransitionService::getFiringSyncTransitions() const {
-    return ml_firing_sync_transitions;
+const dss::Marking *FiringSyncTransitionService::findReached(const std::string &transition,
+                                                             const std::string &target) const {
+    const auto found {ml_firings.find(transition)};
+    if (found == ml_firings.end()) return nullptr;
+    const auto it {std::find_if(found->second.begin(), found->second.end(), [&target](const dss::SyncFiring &f) {
+        return f.target == target;
+    })};
+    return it == found->second.end() ? nullptr : &it->reached;
 }
-
-void FiringSyncTransitionService::cleanSCCs() {
-    for (auto & elt : ml_firing_sync_transitions) {
-        delete elt.getDestSCC()->getMetaState();
-        delete elt.getDestSCC();
-    }
-    ml_firing_sync_transitions.clear();
-}
-
-

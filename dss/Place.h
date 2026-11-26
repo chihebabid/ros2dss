@@ -8,7 +8,8 @@
 #if _MSC_VER > 1000
 #pragma once
 #endif // _MSC_VER > 1000
-#include "misc.h"
+#include <cstdint>
+#include "Node.h"
 namespace dss {
 class Place : public Node {
 public:
@@ -25,7 +26,6 @@ public:
     virtual ~Place()=default;
 
 private:
-
     uint32_t m_nb_tokens {};
 };
 }
