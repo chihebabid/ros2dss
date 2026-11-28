@@ -1,0 +1,8 @@
+# Check an LTL\X property on the state space of the module of the node (offered once the DSS is built and finalised)
+string formula        # LTL\X formula; atomic propositions: transitions or places ("place op number") of the module
+bool fairness         # Under fairness of the synchronisations
+---
+string verdict        # VERIFIED, VIOLATED or ERROR
+string reason         # Why the property cannot be checked (verdict ERROR)
+uint32 buchi_states   # States of the Buchi automaton of the negation of the formula
+float64 time          # Verification time (s)

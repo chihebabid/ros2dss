@@ -16,23 +16,26 @@ namespace dss {
         : m_metastate_name(modules), m_graph(graph), m_id_module(module), m_id(m_counter++) {
     }
 
-    void MetaState::setName(const std::vector<std::string> &name) {
-        m_metastate_name = ArrayModel<std::string>(name.size());
-        for (size_t i {}; i < name.size(); ++i) m_metastate_name[i] = name[i];
+    std::vector<std::string> MetaState::getNameStrings() const {
+        std::vector<std::string> res;
+        res.reserve(m_metastate_name.size());
+        for (size_t i {}; i < m_metastate_name.size(); ++i) res.push_back(getSCCName(i));
+        return res;
     }
 
     std::string MetaState::toString() const {
         std::string res {"["};
         for (size_t i {}; i < m_metastate_name.size(); ++i) {
             if (i) res.push_back(',');
-            res += m_metastate_name[i];
+            res += getSCCName(i);
         }
         res.push_back(']');
         return res;
     }
 
     void MetaState::absorbNames(const MetaState &merged) {
-        m_merged_names.push_back(merged.m_metastate_name);
+        const uint32_t *name {&merged.m_metastate_name[0]};
+        m_merged_names.insert(m_merged_names.end(), name, name + merged.m_metastate_name.size());
         m_merged_names.insert(m_merged_names.end(), merged.m_merged_names.begin(), merged.m_merged_names.end());
     }
 

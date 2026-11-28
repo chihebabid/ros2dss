@@ -7,7 +7,8 @@ using std::placeholders::_1;
 using std::placeholders::_2;
 
 FiringSyncTransitionService::FiringSyncTransitionService(dss::PetriNet *petri): Node(
-        "firing_sync_transitions" + std::to_string(petri->getPetriID())), m_petri(petri) {
+        "firing_sync_transitions" + std::to_string(petri->getPetriID()),
+        rclcpp::NodeOptions().start_parameter_services(false).start_parameter_event_publisher(false)), m_petri(petri) {
     std::string service_name{"firing_sync_transitions_service" + std::to_string(m_petri->getPetriID())};
     m_server_firing_service = create_service<ros2dss::FiringSyncTransitionSrv>(
         std::move(service_name), std::bind(&FiringSyncTransitionService::firingSyncTransitionsService, this, _1, _2));

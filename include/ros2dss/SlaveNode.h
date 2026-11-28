@@ -13,6 +13,8 @@ class SlaveNode : public BaseNode {
 public:
     SlaveNode(dss::PetriNet *petri, std::shared_ptr<FiringSyncTransitionService> firing_service);
     auto run() -> void override;
+    // The slave only reacts to the requests and commands of the master node, and to the information of the modules
+    auto waitsForEvents() const -> bool override { return true; }
     auto getCurrentMetaState() const -> dss::MetaState *;
     // The metastate named name becomes the current one; nullptr if there is none
     auto moveToMetaState(const std::vector<std::string> &name) -> dss::MetaState *;
@@ -30,8 +32,6 @@ private:
     rclcpp::Service<ros2dss::InfoFiring>::SharedPtr m_server_service {};
 
     bool m_finalize_requested {false};
-    bool m_finalize_acked {false};
-    std::chrono::steady_clock::time_point m_finalize_ack_time;
 
     void executeService(const std::shared_ptr<ros2dss::InfoFiring::Request>,
                         std::shared_ptr<ros2dss::InfoFiring::Response>);

@@ -9,20 +9,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # find dependencies
 find_package(ament_cmake REQUIRED)
-# uncomment the following section in order to fill in
-# further dependencies manually.
-# find_package(<dependency> REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
-
-
-
 
 
 find_package(rosidl_default_generators REQUIRED)
 
 set(msg_files "msg/Command.msg" "srv/SyncTransition.srv" "msg/Firing.msg" "msg/Response.msg" "srv/FiringSyncTransitionSrv.srv"
-            "srv/FiringInfo.srv" "msg/MetaStateInfo.msg" "msg/ModuleInfo.msg")
+            "srv/FiringInfo.srv" "msg/ModuleInfo.msg" "srv/CheckProperty.srv")
 
 rosidl_generate_interfaces(${PROJECT_NAME}
         ${msg_files}
@@ -56,22 +50,34 @@ else()
   set(WITH_SPOT FALSE)
 endif()
 
-#message(WARNING ${SOURCES})
-add_executable(ros2dss src/main.cpp src/SyncTransitionService.cpp
-        src/FiringSyncTransitionService.cpp src/AckManage.cpp src/BaseNode.cpp src/MasterNode.cpp src/SlaveNode.cpp ${SOURCES} ${MC_SOURCES})
-target_include_directories(ros2dss PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include/ros2dss dss mc)
+# State space and model checking, shared by the nodes (ros2dss) and the property checker (ros2dss_checker)
+add_library(ros2dss_core STATIC ${SOURCES} ${MC_SOURCES})
+target_include_directories(ros2dss_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include/ros2dss
+        ${CMAKE_CURRENT_SOURCE_DIR}/dss ${CMAKE_CURRENT_SOURCE_DIR}/mc)
 if(WITH_SPOT)
-  target_compile_definitions(ros2dss PRIVATE DSS_WITH_SPOT)
-  target_include_directories(ros2dss PRIVATE ${SPOT_INCLUDE_DIR})
-  target_link_libraries(ros2dss ${SPOT_LIBRARY} ${BDDX_LIBRARY})
+  target_compile_definitions(ros2dss_core PUBLIC DSS_WITH_SPOT)
+  target_include_directories(ros2dss_core PUBLIC ${SPOT_INCLUDE_DIR})
+  target_link_libraries(ros2dss_core ${SPOT_LIBRARY} ${BDDX_LIBRARY})
 endif()
+ament_target_dependencies(ros2dss_core ${dependencies})
+
+# A node per module: builds the DSS, then checks the properties it is asked for (until QUIT)
+add_executable(ros2dss src/main.cpp src/SyncTransitionService.cpp
+        src/FiringSyncTransitionService.cpp src/AckManage.cpp src/BaseNode.cpp src/MasterNode.cpp src/SlaveNode.cpp)
+target_link_libraries(ros2dss ros2dss_core "${cpp_typesupport_target}")
 ament_target_dependencies(ros2dss ${dependencies})
+set(executables ros2dss)
 
-target_link_libraries(ros2dss "${cpp_typesupport_target}")
-
+# Sends the properties of a file to the nodes of their modules (requires Spot to read the formulas)
+if(WITH_SPOT)
+  add_executable(ros2dss_checker src/checker_main.cpp)
+  target_link_libraries(ros2dss_checker ros2dss_core "${cpp_typesupport_target}")
+  ament_target_dependencies(ros2dss_checker ${dependencies})
+  list(APPEND executables ros2dss_checker)
+endif()
 
 install(TARGETS
-        ros2dss
+        ${executables}
         ARCHIVE DESTINATION lib
         LIBRARY DESTINATION lib
         RUNTIME DESTINATION lib/${PROJECT_NAME}

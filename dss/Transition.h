@@ -69,15 +69,16 @@ public:
     Transition(const Transition &o)=default;
     Transition& operator=(const Transition&)=delete;
     Transition(Transition &&)=delete;
-    virtual ~Transition()=default;
+    ~Transition()=default;
 
 private:
-    int m_petri_num {};
-    int m_code {};
-    bool m_sync {false};
     vector<transition_t> ml_input_places;
     vector<transition_t> ml_output_places;
     vector<int> m_poids_entrees;
+    int m_petri_num {};
+    int m_code {};
+    bool m_sync {false};
+
 
 };
 }

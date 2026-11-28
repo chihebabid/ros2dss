@@ -20,6 +20,7 @@ def generate_nodes(context: LaunchContext, models_dir: str):
     include_models = LaunchConfiguration('include_models').perform(context) == 'true'
     formulas = LaunchConfiguration('formulas').perform(context)
     fairness = LaunchConfiguration('fairness').perform(context) == 'true'
+    quit_after = LaunchConfiguration('quit').perform(context) == 'true'
     dot_output = LaunchConfiguration('dot_output').perform(context) == 'true'
 
     files = [f.strip() for f in files_string.split(',') if f.strip()]
@@ -29,17 +30,25 @@ def generate_nodes(context: LaunchContext, models_dir: str):
     options = []
     if enable_reduction:
         options.append('-r')
-    if formulas:
-        options += ['--mc', resolve(formulas, models_dir, include_models)]
-    if fairness:
-        options.append('--fairness')
     if dot_output:
         options.append('--dot-output')
 
-    # One node per module: it builds the state space of its module
-    return [Node(package='ros2dss_project', executable='ros2dss', output='screen',
-                 arguments=[resolve(filename, models_dir, include_models)] + options)
-            for filename in files]
+    # One node per module: it builds the state space of its module, then checks the properties it is asked for,
+    # until the command QUIT
+    nodes = [Node(package='ros2dss_project', executable='ros2dss', output='screen',
+                  arguments=[resolve(filename, models_dir, include_models)] + options)
+             for filename in files]
+    # The properties are sent to the nodes of their modules by ros2dss_checker, which then sends QUIT (unless
+    # quit:=false: the nodes keep running, other properties can be checked with ros2dss_checker)
+    if formulas:
+        checker_options = [resolve(formulas, models_dir, include_models)]
+        if fairness:
+            checker_options.append('--fairness')
+        if quit_after:
+            checker_options.append('--quit')
+        nodes.append(Node(package='ros2dss_project', executable='ros2dss_checker', output='screen',
+                          arguments=checker_options))
+    return nodes
 
 
 def generate_launch_description():
@@ -55,9 +64,14 @@ def generate_launch_description():
                               description='Look for the files in the installed models directory (true/false); '
                                           'a file that does not exist as given is looked for there anyway'),
         DeclareLaunchArgument('formulas', default_value='',
-                              description='LTL\\X properties to check, one formula per line (empty: none)'),
+                              description='LTL\\X properties to check once the DSS is built, one formula per line '
+                                          '(sent to the nodes by ros2dss_checker; empty: none, the nodes run until '
+                                          'QUIT)'),
         DeclareLaunchArgument('fairness', default_value='false',
                               description='Model checking under fairness of the synchronisations (true/false)'),
+        DeclareLaunchArgument('quit', default_value='true',
+                              description='With formulas: send QUIT to the nodes once the properties are checked '
+                                          '(true/false)'),
         DeclareLaunchArgument('dot_output', default_value='false',
                               description='Every node saves the graph of its module in <its file>.dot (true/false)'),
         OpaqueFunction(function=lambda context: generate_nodes(context, models_dir)),

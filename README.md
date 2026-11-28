@@ -23,7 +23,7 @@ package). Without Spot, ros2dss still builds the DSS, and a warning is printed b
 ## Usage
 
 ```bash
-ros2 launch ros2dss_project launch.py files:=<file1,file2,...> [enable_reduction:=true] [formulas:=<file.ltl>] [fairness:=true] [dot_output:=true]
+ros2 launch ros2dss_project launch.py files:=<file1,file2,...> [enable_reduction:=true] [formulas:=<file.ltl>] [fairness:=true] [quit:=false] [dot_output:=true]
 ```
 
 Parameters:
@@ -31,13 +31,46 @@ Parameters:
 - `files`: the Petri net files of the modules, one per module. A ROS 2 node is created for each one to build the
   state space of its module. The node of module 1 is the master: it drives the construction.
 - `enable_reduction`: `true` to reduce the metastates by bisimulation (`-r` flag; default `false`).
-- `formulas`: file of LTL\X properties, one formula per line (lines starting with `#` are ignored).
+- `formulas`: file of LTL\X properties, one formula per line (lines starting with `#` are ignored). They are sent to
+  the nodes by `ros2dss_checker` once the DSS is built (see [Checking properties](#checking-properties)). Without
+  `formulas`, the nodes build the DSS, then wait for properties until the command `QUIT`.
 - `fairness`: `true` to check the properties under fairness (default `false`).
+- `quit`: with `formulas`, `false` to keep the nodes running once the properties are checked (default `true`: the
+  checker sends `QUIT`).
 - `dot_output`: `true` for every node to save the graph of its module in `<its file>.dot` (`--dot-output` flag).
 - `include_models`: `true` to look for the files in the installed `models` directory. A file that does not exist as
   given is looked for there anyway.
 
-A node can also be started directly: `ros2 run ros2dss_project ros2dss <file.pn> [-r] [--mc <file.ltl>] [--fairness] [--dot-output]`.
+A node can also be started directly: `ros2 run ros2dss_project ros2dss <file.pn> [-r] [--dot-output]`.
+
+### Checking properties
+
+Once the DSS is built and finalised, every node offers the service `dss/module_<id>/check_property`
+(`srv/CheckProperty.srv`): it checks an LTL\X formula on the state space of its module and returns the verdict
+(`VERIFIED`, `VIOLATED`, or `ERROR` with a reason), the size of the Büchi automaton and the verification time. The
+nodes keep running, without using the CPU, until they receive the command `QUIT` on `dss/command`.
+
+`ros2dss_checker` checks the properties of a file:
+
+```bash
+ros2 run ros2dss_project ros2dss_checker <file.ltl> [--fairness] [--quit] [--timeout <s>]
+```
+
+It learns the places and transitions of every module from `dss/info`, sends each property to the node of the first
+module having all its atomic propositions (as DSS-Checker does; the modules check their properties in parallel), and
+prints the verdicts and times. It waits for the nodes (up to `--timeout`, 600 s by default), so it can be started
+together with them. With `--quit`, it then sends `QUIT` to the nodes. It can be run several times on the same nodes,
+and `ros2 run ros2dss_project ros2dss_checker --quit` alone only stops them. `QUIT` can also be sent by hand:
+
+```bash
+ros2 topic pub --once --qos-durability transient_local --qos-reliability reliable /dss/command ros2dss_project/msg/Command "{cmd: QUIT}"
+```
+
+A single property can be checked with `ros2 service call`:
+
+```bash
+ros2 service call /dss/module_0/check_property ros2dss_project/srv/CheckProperty "{formula: '[](client_idle_1 <= 3)', fairness: false}"
+```
 
 ### Rendering the graphs
 
@@ -60,14 +93,16 @@ Graphviz 2.43 fails with `trouble in init_rank` on some graphs.
    Once the arcs of a product are added, every node knows the terminal SCCs of the metastates of this name in all the
    modules: it computes the *sync-closed* SCCs of its metastate (a module may stay forever in such an SCC), then
    compacts its arcs (only the SCC of the module is kept from the source products), which keeps the memory low.
-2. **Finalisation**: every node publishes on `dss/info` whether its metastates have a cycle of local transitions.
+2. **Finalisation**: every node publishes on `dss/info` its SCCs whose local graph has a cycle of local transitions.
    Then each node computes, on its own graph:
    - the reduction of its metastates by bisimulation (if enabled);
    - the SCCs where it may wait forever because another module can loop forever.
-3. **Model checking**: each property is checked by the node of the first module having all its atomic propositions,
-   on the local graph of this module only. The nodes check their properties in parallel.
+3. **Model checking**: every node offers its service `dss/module_<id>/check_property`. A property is checked on the
+   local graph of its module only; `ros2dss_checker` sends each one to the node of the first module having all its
+   atomic propositions, so the nodes check their properties in parallel.
 
-The master node then prints the statistics of the DSS (per module and in total) and the results of the properties.
+The master node prints the statistics of the DSS (per module and in total) once all the nodes are finalised, then
+`DSS ready`. The nodes stop on the command `QUIT`.
 
 ### Model checking
 

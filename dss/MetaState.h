@@ -38,14 +38,24 @@ namespace dss {
         MetaState(const MetaState &) = delete;
         MetaState &operator=(const MetaState &) = delete;
 
-        // ---- Name
-        void setName(const ArrayModel<std::string> &name) { m_metastate_name = name; }
-        void setName(const std::vector<std::string> &name);
-        [[nodiscard]] const ArrayModel<std::string> &getName() const { return m_metastate_name; }
-        [[nodiscard]] const std::string &getSCCName(const size_t pos) const { return m_metastate_name[pos]; }
+        // ---- Name: one SCC name per module, stored as NameTable ids (interned by setName()). A metastate is named
+        // once, before being inserted in its module (the name index of the module refers to these ids)
+        void setName(const ArrayModel<std::string> &name) { setNameFrom(name); }
+        void setName(const std::vector<std::string> &name) { setNameFrom(name); }
+        [[nodiscard]] bool isNamed() const {
+            return m_metastate_name.size() && m_metastate_name[0] != NameTable::tau_id; // Unnamed: all ids are 0
+        }
+        [[nodiscard]] const ArrayModel<uint32_t> &getName() const { return m_metastate_name; }
+        [[nodiscard]] std::vector<std::string> getNameStrings() const;
+        [[nodiscard]] const std::string &getSCCName(const size_t pos) const {
+            return NameTable::instance().name(m_metastate_name[pos]);
+        }
         [[nodiscard]] std::string toString() const;
-        // Names of the metastates merged into this one (reduction)
-        [[nodiscard]] const std::vector<ArrayModel<std::string>> &getMergedNames() const { return m_merged_names; }
+        // Names of the metastates merged into this one (reduction), as ids: getMergedName(i) has one id per module
+        [[nodiscard]] size_t getMergedNameCount() const { return m_merged_names.size() / m_metastate_name.size(); }
+        [[nodiscard]] const uint32_t *getMergedName(const size_t i) const {
+            return m_merged_names.data() + i * m_metastate_name.size();
+        }
         // Take over the names of a metastate that has been merged into this one
         void absorbNames(const MetaState &merged);
 
@@ -102,14 +112,20 @@ namespace dss {
         [[nodiscard]] size_t getIdModule() const { return m_id_module; }
 
     private:
+        template<typename Names>
+        void setNameFrom(const Names &name) {
+            m_metastate_name = ArrayModel<uint32_t>(name.size());
+            for (size_t i {}; i < name.size(); ++i) m_metastate_name[i] = NameTable::instance().intern(name[i]);
+        }
+
         static constexpr uint8_t sync_closed_flag {1}, others_can_loop_flag {2};
         [[nodiscard]] bool hasFlag(const SCC *scc, const uint8_t flag) const {
             const auto it {m_scc_flags.find(scc)};
             return it != m_scc_flags.end() && (it->second & flag);
         }
 
-        ArrayModel<std::string> m_metastate_name;
-        std::vector<ArrayModel<std::string>> m_merged_names;
+        ArrayModel<uint32_t> m_metastate_name;  // NameTable ids
+        std::vector<uint32_t> m_merged_names;   // NameTable ids, one name after the other (see getMergedName())
         LocalGraph *m_graph;
         std::unordered_map<const SCC *, uint8_t> m_scc_flags;
         // Positions in m_arcs of the arcs, hashed on (label, destination, source product), to add an arc only once

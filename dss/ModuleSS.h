@@ -8,23 +8,13 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include "ArrayModel.h"
 #include "MetaState.h"
+#include "NameUtils.h"
 
 namespace dss {
-    /*
-     * What a module knows about the metastate of another module having a given name: whether it has a cycle of local
-     * transitions. It only depends on the markings of the metastate. It is exchanged between the nodes once the DSS is
-     * built (see BaseNode::publishInfo()).
-     */
-    struct RemoteMetaStateInfo {
-        bool local_cycle {};
-    };
-
-    // Metastates of another module, indexed by the key of their name (see nameKey())
-    using RemoteModuleInfo = std::unordered_map<std::string, RemoteMetaStateInfo>;
-
     // Size of the state space of a module
     struct ModuleStats {
         size_t metastates {};    // meta-states of the module
@@ -51,11 +41,11 @@ namespace dss {
         // Record the name of ms in the name index (to call once ms is named)
         void indexName(MetaState *ms);
 
-        // Metastate named productscc, or into which a metastate named productscc has been merged; nullptr if none
+        // Metastate named productscc, or into which a metastate named productscc has been merged; nullptr if none.
+        // The name is given by its NameTable ids, or by its SCC names
+        MetaState *findMetaState(const ArrayModel<uint32_t> &productscc) const;
         MetaState *findMetaState(const ArrayModel<std::string> &productscc) const;
-        MetaState *findExtendedMetaState(const ArrayModel<std::string> &productscc) const {
-            return findMetaState(productscc);
-        }
+        MetaState *findMetaState(const std::vector<std::string> &productscc) const;
 
         [[nodiscard]] size_t getMetaStateCount() const { return m_metastates.size(); }
         [[nodiscard]] MetaState *getMetaState(const size_t pos) const { return m_metastates[pos]; }
@@ -64,7 +54,7 @@ namespace dss {
         [[nodiscard]] size_t getIdModule() const { return m_id_module; }
 
         // Record the initial state of the module: the name of the initial metastates and the initial marking
-        void setInitialState(const ArrayModel<std::string> &name, const Marking &marking);
+        void setInitialState(const ArrayModel<uint32_t> &name, const Marking &marking);
         // Metastate that represents the initial name (after a reduction, it may be another one than the first one)
         [[nodiscard]] MetaState *getInitialMetaState() const;
         // Initial marking, in getInitialMetaState()
@@ -98,8 +88,9 @@ namespace dss {
         size_t compactSyncArcs();
 
         // Mark all the SCCs of the metastates having a name for which another module has a cycle of local
-        // transitions (see MetaState::othersCanLoop()). Called after the reduction
-        void markOthersCanLoop(const std::vector<RemoteModuleInfo> &others);
+        // transitions (see MetaState::othersCanLoop()): module j can loop forever in its metastate named name if
+        // name[j] is in cyclic_sccs[j] (NameTable ids; the entry of this module is ignored). Called after the reduction
+        void markOthersCanLoop(const std::vector<std::unordered_set<uint32_t>> &cyclic_sccs);
 
         // Number of metastates built, before the reduction
         [[nodiscard]] size_t getBuiltCount() const { return m_next_rank; }
@@ -119,8 +110,10 @@ namespace dss {
         std::vector<MetaState *> m_metastates;
         std::vector<MetaState *> m_removed; // Merged by the reduction: kept alive until the end
         size_t m_id_module;
-        std::unordered_map<std::string, MetaState *> m_name_index; // key of a name -> metastate
-        ArrayModel<std::string> m_initial_name;
+        // Name (its ids, kept by the metastate itself) -> metastate. Names merged by the reduction lead to their
+        // representative
+        NameIndex<MetaState *> m_name_index;
+        ArrayModel<uint32_t> m_initial_name;
         std::unique_ptr<Marking> m_initial_marking;
         size_t m_next_rank {};
     };

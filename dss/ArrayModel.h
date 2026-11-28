@@ -15,7 +15,7 @@ namespace dss {
     template<typename T>
     class ArrayModel {
     public:
-        explicit ArrayModel(size_t s = 0) : m_data(s ? new T[s] : nullptr), m_size(s) {
+        explicit ArrayModel(size_t s = 0) : m_data(s ? new T[s]() : nullptr), m_size(s) {
         }
 
         ArrayModel(const ArrayModel &other) : m_data(other.m_size ? new T[other.m_size] : nullptr),

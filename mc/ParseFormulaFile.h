@@ -19,6 +19,9 @@ namespace dss {
         std::string error;                // Not empty if the formula cannot be parsed
     };
 
+    // Parse the text of a property into f (f.error is set if it cannot be parsed)
+    void parseFormula(const std::string &text, Formula &f);
+
     // Reads the LTL properties of a file: one formula per line (empty lines and lines starting with # are skipped)
     class ParseFormulaFile {
     public:

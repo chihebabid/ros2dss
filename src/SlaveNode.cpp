@@ -39,17 +39,9 @@ auto SlaveNode::run() -> void {
         m_response.id = m_petri->getPetriID();
         m_response.scc = statsToString();
         m_response.sync.clear();
-        for (const auto &res: m_results) {
-            if (res.module == static_cast<int>(m_petri->getPetriID())) m_response.sync.push_back(res.toLine());
-        }
         m_response_pub->publish(m_response);
-        m_finalize_acked = true;
-        m_finalize_ack_time = std::chrono::steady_clock::now();
-    }
-    // Normally stopped by TERMINATE; do not wait forever if the master node has gone
-    if (m_finalize_acked && std::chrono::steady_clock::now() - m_finalize_ack_time > 30s) {
-        RCLCPP_WARN(get_logger(), "No TERMINATE command received: stopping");
-        requestShutdown();
+        // The node now only checks the properties it is asked for, until QUIT
+        m_idle = true;
     }
 }
 
@@ -73,7 +65,7 @@ auto SlaveNode::command_receiver(const ros2dss::Command &msg) -> void {
         m_response.sync.clear();
         m_response_pub->publish(m_response);
     } else if (msg.cmd == "SET_METASTATE_NAME") {
-        if (m_current_meta_state && !m_module_ss->findMetaState(dss::vectorStringToArrayModel(msg.sync))) {
+        if (m_current_meta_state && !m_module_ss->findMetaState(msg.sync)) {
             m_current_meta_state->setName(msg.sync);
             m_module_ss->insertMS(m_current_meta_state);
             m_module_ss->setInitialState(m_current_meta_state->getName(), *m_current_meta_state->getInitialMarking());
@@ -84,10 +76,9 @@ auto SlaveNode::command_receiver(const ros2dss::Command &msg) -> void {
             m_finalize_requested = true;
             publishInfo();
         }
-    } else if (msg.cmd == "TERMINATE") {
-        LOG_INFO(get_logger(), "Received command to terminate");
+    } else if (msg.cmd == "QUIT") {
         m_response_pub->wait_for_all_acked(1s);
-        requestShutdown();
+        quit();
     } else {
         RCLCPP_ERROR(get_logger(), "Unknown command: %s", msg.cmd.c_str());
     }
@@ -98,7 +89,7 @@ auto SlaveNode::getCurrentMetaState() const -> dss::MetaState * {
 }
 
 auto SlaveNode::moveToMetaState(const std::vector<std::string> &name) -> dss::MetaState * {
-    m_current_meta_state = m_module_ss->findMetaState(dss::vectorStringToArrayModel(name));
+    m_current_meta_state = m_module_ss->findMetaState(name);
     return m_current_meta_state;
 }
 

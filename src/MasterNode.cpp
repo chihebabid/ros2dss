@@ -12,8 +12,7 @@ MasterNode::MasterNode(dss::PetriNet *petri,
                        _executor): BaseNode(petri, "dss_master"), m_executor(_executor),
                                    m_ack_modules(petri->getModulesCount()),
                                    m_metastate_building_name(petri->getModulesCount()),
-                                   ml_module_stats(petri->getModulesCount()),
-                                   ml_module_results(petri->getModulesCount()) {
+                                   ml_module_stats(petri->getModulesCount()) {
     rclcpp::QoS qos(rclcpp::KeepLast(petri->getModulesCount()));
     qos.durability(RMW_QOS_POLICY_DURABILITY_TRANSIENT_LOCAL);
 
@@ -89,7 +88,7 @@ auto MasterNode::run() -> void {
             if (m_ack_modules.all()) {
                 m_current_meta_state->setName(m_metastate_building_name);
                 m_module_ss->insertMS(m_current_meta_state);
-                m_module_ss->setInitialState(m_metastate_building_name, *m_current_meta_state->getInitialMarking());
+                m_module_ss->setInitialState(m_current_meta_state->getName(), *m_current_meta_state->getInitialMarking());
                 m_meta_states_stack.push(m_current_meta_state);
                 m_ack_modules.reset();
                 m_command.cmd = "SET_METASTATE_NAME";
@@ -133,21 +132,29 @@ auto MasterNode::run() -> void {
             if (!m_finalized && allInfoReceived()) {
                 finalize();
                 ml_module_stats[m_petri->getPetriID()] = m_stats;
-                ml_module_results[m_petri->getPetriID()] = m_results;
             }
-            if (m_finalized && m_ack_modules.all()) m_current_state = state_t::TERMINATE;
+            if (m_finalized && m_ack_modules.all()) m_current_state = state_t::REPORT;
             break;
 
-        case state_t::TERMINATE: {
+        case state_t::REPORT: {
             printReport();
             const auto duration {std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - m_start).count()};
-            RCLCPP_INFO(get_logger(), "Total time (building, finalisation and model checking): %ld ms", duration);
-            publishCommand("TERMINATE");
-            m_command_pub->wait_for_all_acked(2s);
-            requestShutdown();
+            RCLCPP_INFO(get_logger(), "Total time (building and finalisation): %ld ms", duration);
+            rclcpp::QoS qos(rclcpp::KeepLast(m_petri->getModulesCount()));
+            qos.durability(RMW_QOS_POLICY_DURABILITY_TRANSIENT_LOCAL);
+            m_command_sub = create_subscription<ros2dss::Command>(
+                "/dss/command", qos, [this](const ros2dss::Command &msg) {
+                    if (msg.cmd == "QUIT") quit();
+                });
+            std::cout << "DSS ready: the properties can be checked (ros2dss_checker), until QUIT" << std::endl;
+            m_current_state = state_t::READY;
+            m_idle = true;
             break;
         }
+
+        case state_t::READY:
+            break;
     }
 }
 
@@ -162,9 +169,6 @@ auto MasterNode::response_receiver(const ros2dss::Response &resp) -> void {
         m_ack_modules[resp.id] = 1;
     } else if (resp.msg == "ACK_FINALIZE") {
         ml_module_stats[resp.id] = statsFromString(resp.scc);
-        auto &results {ml_module_results[resp.id]};
-        results.clear();
-        for (const auto &line: resp.sync) results.push_back(dss::PropertyResult::fromLine(line));
         m_ack_modules[resp.id] = 1;
     }
 }
@@ -208,7 +212,7 @@ auto MasterNode::exploreMetaState() -> void {
     std::vector<std::pair<uint32_t, rclcpp::Client<ros2dss::FiringSyncTransitionSrv>::SharedFuture>> futures;
     for (uint32_t i {1}; i < modules; ++i) {
         auto request {std::make_shared<ros2dss::FiringSyncTransitionSrv::Request>()};
-        request->source_product = m_current_meta_state->getName();
+        request->source_product = m_current_meta_state->getNameStrings();
         futures.emplace_back(i, ml_client_firing_service[i]->async_send_request(request).future.share());
     }
     std::map<std::string, std::vector<dss::SyncFiring>> own_firings; // Reached markings kept until the arcs are built
@@ -218,10 +222,8 @@ auto MasterNode::exploreMetaState() -> void {
         for (const auto &f: list) firings[0][transition].push_back({f.source->getName(), f.target, &f.reached});
     }
     for (auto &[i, future]: futures) {
-        while (future.wait_for(0s) != std::future_status::ready) {
-            if (!rclcpp::ok()) return;
-            m_executor->spin_some(1ms);
-        }
+        // Waits for the response (wait set of the executor), without polling
+        if (m_executor->spin_until_future_complete(future) != rclcpp::FutureReturnCode::SUCCESS) return;
         const auto response {future.get()};
         if (!response->found) {
             RCLCPP_ERROR(get_logger(), "Module %u has no metastate %s", i, m_current_meta_state->toString().c_str());
@@ -300,10 +302,7 @@ auto MasterNode::sendFiringInfoRequest(const std::shared_ptr<ros2dss::InfoFiring
         futures.push_back(ml_clients_firing_info[i]->async_send_request(request).future.share());
     }
     for (auto &future: futures) {
-        while (future.wait_for(0s) != std::future_status::ready) {
-            if (!rclcpp::ok()) return;
-            m_executor->spin_some(1ms);
-        }
+        if (m_executor->spin_until_future_complete(future) != rclcpp::FutureReturnCode::SUCCESS) return;
     }
 }
 
@@ -343,47 +342,5 @@ auto MasterNode::printReport() -> void {
             << total.built_metastates - total.metastates << " merged by bisimulation\n";
     }
 
-    if (!_formula_file.empty() && dss::modelCheckingAvailable()) {
-        out << "\n" << rule << "\n LTL\\X model checking (" << (_fairness ? "with" : "without") << " fairness)\n"
-            << rule << "\n";
-        size_t verified {}, violated {}, skipped {}, errors {};
-        double total_time {};
-        for (const auto &property: ml_module_results[m_petri->getPetriID()]) {
-            dss::PropertyResult res {property};
-            // The result is given by the node of the module of the property
-            if (res.module >= 0) {
-                const auto &list {ml_module_results[res.module]};
-                const auto it {std::find_if(list.begin(), list.end(), [&res](const dss::PropertyResult &r) {
-                    return r.index == res.index;
-                })};
-                if (it != list.end()) {
-                    res.result = it->result;
-                    res.buchi_states = it->buchi_states;
-                    res.time = it->time;
-                }
-            }
-            out << "\nProperty #" << res.index << "\n";
-            out << "  Formula           : " << res.formula << "\n";
-            if (res.module >= 0) {
-                out << "  Module            : " << res.module << "\n";
-                out << "  Buchi automaton   : " << res.buchi_states << " states (negation of the formula)\n";
-            }
-            out << "  Result            : " << (res.result.empty() ? "UNKNOWN" : res.result) << "\n";
-            if (!res.reason.empty()) out << "  Reason            : " << res.reason << "\n";
-            if (res.result == "SKIPPED") out << "  Hint              : names starting with F, G or X must be double-quoted\n";
-            if (res.module >= 0) out << "  Verification time : " << res.time << " s\n";
-            if (res.result == "VERIFIED") ++verified;
-            else if (res.result == "VIOLATED") ++violated;
-            else if (res.result == "SKIPPED") ++skipped;
-            else ++errors;
-            total_time += res.time;
-        }
-        out << "\n" << rule << "\n";
-        out << "Summary           : " << verified + violated + skipped + errors << " properties, " << verified
-            << " verified, " << violated << " violated, " << skipped << " skipped";
-        if (errors) out << ", " << errors << " errors";
-        out << "\nVerification time : " << total_time << " s (total, the modules check their properties in parallel)\n";
-        out << rule << "\n";
-    }
     std::cout << out.str() << std::flush;
 }

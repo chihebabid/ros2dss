@@ -6,7 +6,7 @@
 using std::placeholders::_1;
 using std::placeholders::_2;
 
-SyncTransitionService::SyncTransitionService(dss::PetriNet  *petri):Node("sync_transitions"+std::to_string(petri->getPetriID())),m_petri(petri) {
+SyncTransitionService::SyncTransitionService(dss::PetriNet  *petri):Node("sync_transitions"+std::to_string(petri->getPetriID()), rclcpp::NodeOptions().start_parameter_services(false).start_parameter_event_publisher(false)),m_petri(petri) {
 	rclcpp::QoS qos{rclcpp::ServicesQoS()};
     if (petri->getPetriID()==0) {
        m_server=create_service<ros2dss::SyncTransition>("sync_transitions",std::bind(&SyncTransitionService::syncTransitionsService,this,_1,_2));

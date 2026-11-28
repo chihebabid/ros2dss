@@ -7,12 +7,11 @@
 #include "gmisc.h"
 
 
-BaseNode::BaseNode(dss::PetriNet *petri, const string &name): Node(name, rclcpp::NodeOptions()), m_petri(petri),
+BaseNode::BaseNode(dss::PetriNet *petri, const string &name): Node(name, rclcpp::NodeOptions().start_parameter_services(false).start_parameter_event_publisher(false)), m_petri(petri),
     m_module_ss(std::make_unique<dss::ModuleSS>(petri->getPetriID())),
-    m_remote_info(petri->getModulesCount()), m_names(petri->getModulesCount()),
+    m_cyclic_sccs(petri->getModulesCount()),
     m_info_received(petri->getModulesCount(), false) {
     LOG_INFO(get_logger(), "My node name %s: ", this->get_name());
-    m_names[m_petri->getPetriID()] = {m_petri->getPlaceNames(), m_petri->getTransitionNames()};
     m_info_received[m_petri->getPetriID()] = true;
 
     // Every node keeps the information of all the modules, even if it subscribes after its publication
@@ -37,26 +36,30 @@ auto BaseNode::requestShutdown() -> void {
 auto BaseNode::publishInfo() -> void {
     ros2dss::ModuleInfo info;
     info.id = m_petri->getPetriID();
+    info.modules = m_petri->getModulesCount();
     info.places = m_petri->getPlaceNames();
     info.transitions = m_petri->getTransitionNames();
-    info.metastates.reserve(m_module_ss->getMetaStateCount());
+    // In this module, the local graph of a metastate is the set of markings reached from the SCC that is its
+    // component in its name: whether it has a local cycle only depends on this SCC. Only these SCCs are sent
+    const auto module {m_petri->getPetriID()};
+    std::unordered_set<uint32_t> sent;
     for (const auto ms: m_module_ss->getLMetaState()) {
-        ros2dss::MetaStateInfo ms_info;
-        ms_info.name = ms->getName();
-        ms_info.local_cycle = ms->hasLocalCycle();
-        info.metastates.push_back(std::move(ms_info));
+        if (ms->hasLocalCycle() && sent.insert(ms->getName()[module]).second) {
+            info.cyclic_sccs.push_back(ms->getSCCName(module));
+        }
     }
     m_info_pub->publish(info);
-    LOG_INFO(get_logger(), "Published the information about %zu metastates", info.metastates.size());
+    LOG_INFO(get_logger(), "Published the information of the module: %zu SCCs with a local cycle",
+             info.cyclic_sccs.size());
 }
 
 auto BaseNode::infoReceiver(const ros2dss::ModuleInfo &info) -> void {
     if (info.id >= m_info_received.size() || info.id == m_petri->getPetriID() || m_info_received[info.id]) return;
-    auto &remote {m_remote_info[info.id]};
-    for (const auto &ms_info: info.metastates) {
-        remote[dss::nameKey(ms_info.name)] = {ms_info.local_cycle};
+    auto &cyclic {m_cyclic_sccs[info.id]};
+    for (const auto &name: info.cyclic_sccs) {
+        // An SCC name never seen here is in the name of no metastate of this module
+        if (const uint32_t id {dss::NameTable::instance().find(name)}; id != dss::NameTable::npos) cyclic.insert(id);
     }
-    m_names[info.id] = {info.places, info.transitions};
     m_info_received[info.id] = true;
     LOG_INFO(get_logger(), "Received the information of module %u", info.id);
 }
@@ -72,7 +75,7 @@ auto BaseNode::finalize() -> void {
     if (_enabled_reduction) m_module_ss->reduceByBisimulation();
     m_module_ss->compactSyncArcs();
     // SCCs where the module may stay forever because another module can loop forever
-    m_module_ss->markOthersCanLoop(m_remote_info);
+    m_module_ss->markOthersCanLoop(m_cyclic_sccs);
 
     if (!_dot_file.empty()) {
         if (writeDot(_dot_file)) RCLCPP_INFO(get_logger(), "Graph of module %u saved in %s", m_petri->getPetriID(),
@@ -85,24 +88,36 @@ auto BaseNode::finalize() -> void {
     m_stats.local_graphs = m_petri->getLocalGraphCount();
     m_module_ss->stats();
 
-    if (!_formula_file.empty()) {
-        if (!dss::modelCheckingAvailable()) {
-            RCLCPP_ERROR(get_logger(), "ros2dss has been built without Spot: properties of %s are not checked",
-                         _formula_file.c_str());
-        } else {
-            m_results = dss::checkProperties(_formula_file, m_names, m_module_ss.get(), m_petri, _fairness);
-            for (const auto &res: m_results) {
-                if (res.module != static_cast<int>(m_petri->getPetriID())) continue;
-                RCLCPP_INFO(get_logger(), "Property #%u [%s]: %s (%.3f s)", res.index, res.formula.c_str(),
-                            res.result.c_str(), res.time);
-            }
-        }
-    }
+    // The properties of the module can now be checked. They are checked one at a time: all the requests are kept
+    // (the default depth of a service, 10, would drop the requests beyond while a property is being checked)
+    m_check_service = create_service<ros2dss::CheckProperty>(
+        checkServiceName(m_petri->getPetriID()),
+        [this](const std::shared_ptr<ros2dss::CheckProperty::Request> request,
+               std::shared_ptr<ros2dss::CheckProperty::Response> response) {
+            checkProperty(request, response);
+        }, rclcpp::ServicesQoS().keep_all());
     m_finalized = true;
     const auto duration {std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - start).count()};
     LOG_INFO(get_logger(), "Finalisation time: %ld ms", duration);
     (void) duration;
+}
+
+auto BaseNode::checkProperty(const std::shared_ptr<ros2dss::CheckProperty::Request> request,
+                             std::shared_ptr<ros2dss::CheckProperty::Response> response) -> void {
+    const auto verdict {dss::checkProperty(request->formula, m_module_ss.get(), m_petri, request->fairness)};
+    response->verdict = verdict.verdict;
+    response->reason = verdict.reason;
+    response->buchi_states = static_cast<uint32_t>(verdict.buchi_states);
+    response->time = verdict.time;
+    RCLCPP_INFO(get_logger(), "Property [%s]%s: %s (%.3f s)%s%s", request->formula.c_str(),
+                request->fairness ? " (fairness)" : "", verdict.verdict.c_str(), verdict.time,
+                verdict.reason.empty() ? "" : ": ", verdict.reason.c_str());
+}
+
+auto BaseNode::quit() -> void {
+    RCLCPP_INFO(get_logger(), "Command QUIT received: module %u stops", m_petri->getPetriID());
+    requestShutdown();
 }
 
 auto BaseNode::statsToString() const -> std::string {

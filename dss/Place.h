@@ -23,7 +23,7 @@ public:
 
     Place()=default;
 
-    virtual ~Place()=default;
+    ~Place()=default;
 
 private:
     uint32_t m_nb_tokens {};

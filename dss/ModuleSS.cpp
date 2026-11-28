@@ -53,16 +53,35 @@ namespace dss {
     }
 
     void ModuleSS::indexName(MetaState *ms) {
-        if (ms->getName().size() == 0 || ms->getName()[0].empty()) return; // Not named yet
+        if (!ms->isNamed()) return;
         m_name_index.emplace(nameKey(ms->getName()), ms);
     }
 
-    MetaState *ModuleSS::findMetaState(const ArrayModel<std::string> &productscc) const {
+    MetaState *ModuleSS::findMetaState(const ArrayModel<uint32_t> &productscc) const {
         const auto it {m_name_index.find(nameKey(productscc))};
         return it == m_name_index.end() ? nullptr : it->second;
     }
 
-    void ModuleSS::setInitialState(const ArrayModel<std::string> &name, const Marking &marking) {
+    namespace {
+        // Metastate of index named names (SCC names), resolved into NameTable ids without allocating a key
+        template<typename Names>
+        MetaState *findByNames(const NameIndex<MetaState *> &index, const Names &names) {
+            thread_local std::vector<uint32_t> ids;
+            if (!findNameIds(names, ids)) return nullptr; // A name never seen: no metastate has it
+            const auto it {index.find({ids.data(), static_cast<uint32_t>(ids.size())})};
+            return it == index.end() ? nullptr : it->second;
+        }
+    }
+
+    MetaState *ModuleSS::findMetaState(const ArrayModel<std::string> &productscc) const {
+        return findByNames(m_name_index, productscc);
+    }
+
+    MetaState *ModuleSS::findMetaState(const std::vector<std::string> &productscc) const {
+        return findByNames(m_name_index, productscc);
+    }
+
+    void ModuleSS::setInitialState(const ArrayModel<uint32_t> &name, const Marking &marking) {
         m_initial_name = name;
         m_initial_marking = std::make_unique<Marking>(marking);
     }
@@ -270,7 +289,8 @@ namespace dss {
         m_name_index.clear();
         for (const auto ms: m_metastates) {
             m_name_index.emplace(nameKey(ms->getName()), ms);
-            for (const auto &name: ms->getMergedNames()) m_name_index.emplace(nameKey(name), ms);
+            const auto size {static_cast<uint32_t>(ms->getName().size())};
+            for (size_t i {}; i < ms->getMergedNameCount(); ++i) m_name_index.emplace(NameKey {ms->getMergedName(i), size}, ms);
         }
         return removed;
     }
@@ -281,22 +301,16 @@ namespace dss {
         return removed;
     }
 
-    void ModuleSS::markOthersCanLoop(const std::vector<RemoteModuleInfo> &others) {
-        for (const auto ms: m_metastates) {
-            bool loop {false};
-            const auto check {[&](const ArrayModel<std::string> &name) {
-                const std::string key {nameKey(name)};
-                for (size_t module {}; module < others.size() && !loop; ++module) {
-                    if (module == m_id_module) continue;
-                    const auto it {others[module].find(key)};
-                    loop = it != others[module].end() && it->second.local_cycle;
-                }
-            }};
-            check(ms->getName());
-            for (const auto &name: ms->getMergedNames()) {
-                if (loop) break;
-                check(name);
+    void ModuleSS::markOthersCanLoop(const std::vector<std::unordered_set<uint32_t>> &cyclic_sccs) {
+        const auto others_loop {[&](const uint32_t *name) {
+            for (size_t module {}; module < cyclic_sccs.size(); ++module) {
+                if (module != m_id_module && cyclic_sccs[module].count(name[module])) return true;
             }
+            return false;
+        }};
+        for (const auto ms: m_metastates) {
+            bool loop {others_loop(&ms->getName()[0])};
+            for (size_t i {}; i < ms->getMergedNameCount() && !loop; ++i) loop = others_loop(ms->getMergedName(i));
             if (!loop) continue;
             for (const auto scc: *ms->getListSCCs()) ms->setOthersCanLoop(scc);
         }

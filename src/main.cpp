@@ -2,18 +2,17 @@
 // Created by chiheb on 12/12/24.
 //
 #include <chrono>
-#include <filesystem>
 #include "gmisc.h"
 
 using namespace std::chrono_literals;
 
 namespace {
     void usage(const char *program) {
-        std::cout << "Usage: " << program << " <filename> [-r] [--mc <ltl file>] [--fairness] [--dot-output]\n"
+        std::cout << "Usage: " << program << " <filename> [-r] [--dot-output]\n"
                   << "  -r, --reduction   reduce the metastates by bisimulation\n"
-                  << "  --mc <file>       LTL\\X properties to check (one formula per line)\n"
-                  << "  --fairness        model checking under fairness of the synchronisations\n"
-                  << "  --dot-output      save the graph of the module in <filename>.dot (Graphviz)\n";
+                  << "  --dot-output      save the graph of the module in <filename>.dot (Graphviz)\n"
+                  << "Once the DSS is built, the node checks the LTL\\X properties of its module it is asked for\n"
+                  << "(service dss/module_<id>/check_property, see ros2dss_checker), until the command QUIT.\n";
     }
 }
 
@@ -27,19 +26,12 @@ int main(int argc, char *argv[]) {
         const std::string arg {argv[i]};
         if (arg == "-r" || arg == "--reduction") _enabled_reduction = true;
         else if (arg == "--no-reduction") _enabled_reduction = false;
-        else if (arg == "--fairness") _fairness = true;
-        else if (arg == "--no-fairness") _fairness = false;
-        else if (arg == "--mc" && i + 1 < argc) _formula_file = argv[++i];
         else if (arg == "--dot-output") _dot_file = std::string(argv[1]) + ".dot";
         else {
             std::cerr << "Unknown option: " << arg << "\n";
             usage(argv[0]);
             return -1;
         }
-    }
-    if (!_formula_file.empty() && !std::filesystem::exists(_formula_file)) {
-        std::cerr << "Error: formula file " << _formula_file << " not found\n";
-        return -1;
     }
 
     dss::BuildPetri build;
@@ -50,19 +42,19 @@ int main(int argc, char *argv[]) {
     rclcpp::init(argc, argv);
 
     {
-        rclcpp::WallRate loop_rate(100ms);
         auto executor {std::make_shared<rclcpp::executors::MultiThreadedExecutor>()};
+        // Registration of the fusion sets by the master node. The node is kept alive until the end, only removed from
+        // the executor: destroying it right after the last request would destroy the writer of its last responses
+        // before they are delivered (the slave would wait for them forever)
+        auto syncNode {std::make_shared<SyncTransitionService>(petri.get())};
         {
-            // Registration of the fusion sets by the master node
-            auto syncNode {std::make_shared<SyncTransitionService>(petri.get())};
             executor->add_node(syncNode);
             while (rclcpp::ok() and !syncNode->shouldShutdown()) {
                 try {
-                    executor->spin_all(0ns);
+                    executor->spin_once(10ms); // Returns as soon as a request or a response is handled
                 } catch (const rclcpp::exceptions::RCLError &e) {
                     RCLCPP_ERROR(rclcpp::get_logger("Main"), "Error in spin: %s", e.what());
                 }
-                loop_rate.sleep();
             }
             executor->remove_node(syncNode);
         }
@@ -77,10 +69,12 @@ int main(int argc, char *argv[]) {
             base_node = std::make_shared<SlaveNode>(petri.get(), fireSyncTransitionNodeService);
         }
         executor->add_node(base_node);
-        // Main loop: building of the DSS, then finalisation and model checking
+        // Main loop: building of the DSS and finalisation, then checking of the properties until QUIT. While the node
+        // waits for the other nodes, it blocks until an event (bounded: the master node also waits for subscriptions)
         while (rclcpp::ok() and !base_node->shouldShutdown()) {
             base_node->run();
-            executor->spin_all(0ms);
+            if (base_node->waitsForEvents()) executor->spin_once(base_node->isIdle() ? 100ms : 10ms);
+            else executor->spin_all(0ms);
         }
         executor->remove_node(base_node);
         if (fireSyncTransitionNodeService) executor->remove_node(fireSyncTransitionNodeService);
