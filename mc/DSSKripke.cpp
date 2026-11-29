@@ -134,7 +134,7 @@ namespace dss {
             // Synchronisations of the module: sync arcs of the metastate whose source SCC (for this module)
             // is the SCC of m, and whose transition can be fired from m itself
             for (const auto &arc: ms->getSyncSucc()) {
-                if (!arc.isSynchronised() || arc.getSourceSCC() != scc) continue;
+                if (!arc.isSynchronised() || arc.getSourceSCCIndex() != scc->getIndex()) continue;
                 Transition *t {m_petri->getTransitionPtr(arc.getTransitionName())};
                 if (t == nullptr) continue;
                 m_petri->setMarquage(*m);

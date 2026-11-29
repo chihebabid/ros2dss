@@ -34,7 +34,7 @@ namespace dss {
         // graph: its markings and their SCCs (not owned); modules: number of modules; module: index of the module
         MetaState(LocalGraph *graph, size_t modules, size_t module);
         // Does not destroy its local graph, which may be shared
-        ~MetaState() = default;
+        ~MetaState();
         MetaState(const MetaState &) = delete;
         MetaState &operator=(const MetaState &) = delete;
 
@@ -42,6 +42,7 @@ namespace dss {
         // once, before being inserted in its module (the name index of the module refers to these ids)
         void setName(const ArrayModel<std::string> &name) { setNameFrom(name); }
         void setName(const std::vector<std::string> &name) { setNameFrom(name); }
+        void setName(const ArrayModel<uint32_t> &ids) { m_metastate_name = ids; } // Already NameTable ids
         [[nodiscard]] bool isNamed() const {
             return m_metastate_name.size() && m_metastate_name[0] != NameTable::tau_id; // Unnamed: all ids are 0
         }
@@ -51,13 +52,16 @@ namespace dss {
             return NameTable::instance().name(m_metastate_name[pos]);
         }
         [[nodiscard]] std::string toString() const;
-        // Names of the metastates merged into this one (reduction), as ids: getMergedName(i) has one id per module
-        [[nodiscard]] size_t getMergedNameCount() const { return m_merged_names.size() / m_metastate_name.size(); }
-        [[nodiscard]] const uint32_t *getMergedName(const size_t i) const {
-            return m_merged_names.data() + i * m_metastate_name.size();
-        }
+        // Names of the metastates merged into this one (reduction), as ids: getMergedName(i) has one id per module.
+        // They are stored by the module (ModuleSS), which outlives the merged metastates
+        [[nodiscard]] size_t getMergedNameCount() const { return m_merged_names.size(); }
+        [[nodiscard]] const uint32_t *getMergedName(const size_t i) const { return m_merged_names[i]; }
         // Take over the names of a metastate that has been merged into this one
-        void absorbNames(const MetaState &merged);
+        // merged is merged into this metastate: it takes its name (stored by the module at own_name) and the names it
+        // has absorbed
+        void absorbNames(const uint32_t *own_name, const MetaState &merged);
+        // The merged names are no longer needed (state space finalised)
+        void releaseMergedNames() { std::vector<const uint32_t *>().swap(m_merged_names); }
 
         // ---- Markings and SCCs (local graph)
         [[nodiscard]] LocalGraph *getLocalGraph() const { return m_graph; }
@@ -91,6 +95,9 @@ namespace dss {
         // Add a sync arc (unless an equal one exists) from the source product source, labelled by label (the
         // transition, or ArcSync::tau if the module does not take part), to destination
         void addSyncArc(const ArrayModel<std::string> &source, const std::string &label, MetaState *destination);
+        // Same, with NameTable ids: source has one id per module, label_id is NameTable::tau_id if the module does not
+        // take part in the transition
+        void addSyncArc(const ArrayModel<uint32_t> &source, uint32_t label_id, MetaState *destination);
         // Source product of the arc getSyncSucc()[arc]: the NameTable ids of its components, one per module.
         // Only available until compactSyncArcs() (hasSourceProducts())
         [[nodiscard]] const uint32_t *getSourceProduct(const size_t arc) const {
@@ -105,10 +112,18 @@ namespace dss {
         size_t compactSyncArcs();
 
         // ---- Construction and reduction
+        // Explored: all its sync arcs are built (see ModuleSS::closeMetaState())
+        [[nodiscard]] bool isClosed() const { return m_closed; }
+        void setClosed() { m_closed = true; }
+        // Position used by the reduction (ModuleSS::reduceByBisimulation())
+        [[nodiscard]] uint32_t getSlot() const { return m_slot; }
+        void setSlot(const uint32_t slot) { m_slot = slot; }
         // Insertion rank of the metastate in its module (set by ModuleSS::insertMS())
         [[nodiscard]] size_t getRank() const { return m_rank; }
         void setRank(size_t rank) { m_rank = rank; }
         [[nodiscard]] uint32_t getId() const { return m_id; }
+        // Metastate of id (getId()), nullptr once destroyed. The arcs refer to their destination by its id
+        [[nodiscard]] static MetaState *byId(const uint32_t id) { return s_registry[id]; }
         [[nodiscard]] size_t getIdModule() const { return m_id_module; }
 
     private:
@@ -125,7 +140,7 @@ namespace dss {
         }
 
         ArrayModel<uint32_t> m_metastate_name;  // NameTable ids
-        std::vector<uint32_t> m_merged_names;   // NameTable ids, one name after the other (see getMergedName())
+        std::vector<const uint32_t *> m_merged_names; // Names (NameTable ids) stored by the module, see getMergedName()
         LocalGraph *m_graph;
         std::unordered_map<const SCC *, uint8_t> m_scc_flags;
         // Positions in m_arcs of the arcs, hashed on (label, destination, source product), to add an arc only once
@@ -143,7 +158,22 @@ namespace dss {
         size_t m_id_module;
         size_t m_rank {};
         uint32_t m_id;
+        uint32_t m_slot {};
+        bool m_closed {false};
         static uint32_t m_counter;
+        static std::vector<MetaState *> s_registry; // Indexed by id
     };
+
+    inline ArcSync::ArcSync(const MetaState *destination, const uint32_t label, const SCC *source_scc)
+        : m_destination(destination->getId()), m_label(label), m_source_scc(source_scc ? source_scc->getIndex() : no_scc) {
+    }
+
+    inline MetaState *ArcSync::getDestination() const { return MetaState::byId(m_destination); }
+
+    inline void ArcSync::setDestination(const MetaState *destination) { m_destination = destination->getId(); }
+
+    inline SCC *ArcSync::getSourceSCC(const MetaState &source) const {
+        return m_source_scc == no_scc ? nullptr : (*source.getListSCCs())[m_source_scc];
+    }
 }
 #endif /* METASTATE_H_ */

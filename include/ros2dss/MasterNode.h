@@ -19,7 +19,7 @@ class MasterNode : public BaseNode {
     };
 
 public:
-    MasterNode(dss::PetriNet *petri, std::shared_ptr<rclcpp::executors::MultiThreadedExecutor> _executor);
+    MasterNode(dss::PetriNet *petri, std::shared_ptr<rclcpp::Executor> _executor);
     auto run() -> void override;
     // States waiting for the other nodes (their acknowledgements, subscriptions or information)
     auto waitsForEvents() const -> bool override {
@@ -41,7 +41,7 @@ private:
     auto printReport() -> void;
 
     rclcpp::Publisher<ros2dss::Command>::SharedPtr m_command_pub;
-    std::shared_ptr<rclcpp::executors::MultiThreadedExecutor> m_executor;
+    std::shared_ptr<rclcpp::Executor> m_executor;
 
     ros2dss_project::msg::Command m_command;
 

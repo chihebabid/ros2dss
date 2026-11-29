@@ -3,6 +3,9 @@
 //
 #include <chrono>
 #include "gmisc.h"
+#ifdef DSS_EVENTS_EXECUTOR
+#include "rclcpp/experimental/executors/events_executor/events_executor.hpp"
+#endif
 
 using namespace std::chrono_literals;
 
@@ -42,7 +45,17 @@ int main(int argc, char *argv[]) {
     rclcpp::init(argc, argv);
 
     {
-        auto executor {std::make_shared<rclcpp::executors::MultiThreadedExecutor>()};
+        /*
+         * The executor is only spun by this thread (a multi-threaded executor would only add the cost of its locks).
+         * Built with -DDSS_EVENTS_EXECUTOR, the events executor of rclcpp is used instead: it reacts to the events of
+         * the middleware instead of rebuilding a wait set at every spin (about 25% faster construction), but it is
+         * still experimental in Jazzy
+         */
+#ifdef DSS_EVENTS_EXECUTOR
+        std::shared_ptr<rclcpp::Executor> executor {std::make_shared<rclcpp::experimental::executors::EventsExecutor>()};
+#else
+        std::shared_ptr<rclcpp::Executor> executor {std::make_shared<rclcpp::executors::SingleThreadedExecutor>()};
+#endif
         // Registration of the fusion sets by the master node. The node is kept alive until the end, only removed from
         // the executor: destroying it right after the last request would destroy the writer of its last responses
         // before they are delivered (the slave would wait for them forever)
@@ -74,7 +87,7 @@ int main(int argc, char *argv[]) {
         while (rclcpp::ok() and !base_node->shouldShutdown()) {
             base_node->run();
             if (base_node->waitsForEvents()) executor->spin_once(base_node->isIdle() ? 100ms : 10ms);
-            else executor->spin_all(0ms);
+            else executor->spin_all(1s); // Returns as soon as there is no more work (1 s is only an upper bound)
         }
         executor->remove_node(base_node);
         if (fireSyncTransitionNodeService) executor->remove_node(fireSyncTransitionNodeService);

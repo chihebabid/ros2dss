@@ -9,9 +9,6 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 namespace dss {
-std::string Node::getName() const {
-    return m_name;
-}
 
 
 void Node::setName(const std::string& name) {

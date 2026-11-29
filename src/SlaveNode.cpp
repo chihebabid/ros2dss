@@ -1,3 +1,4 @@
+#include <algorithm>
 //
 // Created by chiheb on 04/02/25.
 //
@@ -109,34 +110,46 @@ auto SlaveNode::executeService(const std::shared_ptr<ros2dss::InfoFiring::Reques
     }
     const size_t modules {req->modules};
     const size_t count {req->is_new.size()};
+    const size_t strings {req->names.size()};
+    const auto valid {[strings](const std::vector<uint32_t> &indices) {
+        return std::all_of(indices.begin(), indices.end(), [strings](const uint32_t k) { return k < strings; });
+    }};
     if (modules != m_petri->getModulesCount() || req->transitions.size() != count
         || req->source_product.size() != modules * count || req->target_ms.size() != modules * count
-        || req->terminal_counts.size() != modules) {
+        || req->terminal_counts.size() != modules || !valid(req->transitions) || !valid(req->source_product)
+        || !valid(req->target_ms) || !valid(req->terminal_sccs)) {
         RCLCPP_ERROR(get_logger(), "Malformed firing info request");
         return;
     }
-    dss::ArrayModel<std::string> source(modules), target(modules);
+    // The strings of the request are interned once: the arcs are then built from NameTable ids
+    auto &table {dss::NameTable::instance()};
+    std::vector<uint32_t> ids(strings);
+    for (size_t k {}; k < strings; ++k) ids[k] = table.intern(req->names[k]);
+    std::vector<int8_t> synced(strings, -1); // Per transition: does the module take part in it (-1: not known yet)
+    const size_t own {m_petri->getPetriID()};
+    dss::ArrayModel<uint32_t> source(modules), target(modules);
     for (size_t k {}; k < count; ++k) {
-        const auto &transition {req->transitions[k]};
-        const bool synced {m_petri->isSynchronisedOn(transition)};
-        const std::string &label {synced ? transition : dss::ArcSync::tau};
+        const uint32_t transition {req->transitions[k]};
+        if (synced[transition] < 0) synced[transition] = m_petri->isSynchronisedOn(req->names[transition]);
+        const uint32_t label_id {synced[transition] ? ids[transition] : dss::NameTable::tau_id};
         for (size_t i {}; i < modules; ++i) {
-            source[i] = req->source_product[k * modules + i];
-            target[i] = req->target_ms[k * modules + i];
+            source[i] = ids[req->source_product[k * modules + i]];
+            target[i] = ids[req->target_ms[k * modules + i]];
         }
         dss::MetaState *dest_ms {m_module_ss->findMetaState(target)};
         if (!req->is_new[k] && !dest_ms) {
-            RCLCPP_ERROR(get_logger(), "Existing target MS not found %s",
-                         dss::arrayModelToStdString(target).c_str());
+            std::string name;
+            for (size_t i {}; i < modules; ++i) name += (i ? " " : "") + req->names[req->target_ms[k * modules + i]];
+            RCLCPP_ERROR(get_logger(), "Existing target MS not found %s", name.c_str());
             continue;
         }
         if (!dest_ms) {
             const dss::Marking *marking {m_current_meta_state->getInitialMarking()};
-            if (synced) {
-                marking = m_firing_sync_transition_service->findReached(transition, target[m_petri->getPetriID()]);
+            if (synced[transition]) {
+                const std::string &target_scc {req->names[req->target_ms[k * modules + own]]};
+                marking = m_firing_sync_transition_service->findReached(req->names[transition], target_scc);
                 if (!marking) {
-                    RCLCPP_ERROR(get_logger(), "Destination SCC not found %s",
-                                 target[m_petri->getPetriID()].c_str());
+                    RCLCPP_ERROR(get_logger(), "Destination SCC not found %s", target_scc.c_str());
                     continue;
                 }
             }
@@ -144,7 +157,7 @@ auto SlaveNode::executeService(const std::shared_ptr<ros2dss::InfoFiring::Reques
             dest_ms->setName(target);
             m_module_ss->insertMS(dest_ms);
         }
-        m_current_meta_state->addSyncArc(source, label, dest_ms);
+        m_current_meta_state->addSyncArc(source, label_id, dest_ms);
     }
     // The arcs of the current metastate are complete: sync-closure, then compaction
     std::vector<std::vector<std::string>> terminals(modules);
@@ -155,9 +168,10 @@ auto SlaveNode::executeService(const std::shared_ptr<ros2dss::InfoFiring::Reques
             RCLCPP_ERROR(get_logger(), "Malformed terminal SCCs in firing info request");
             return;
         }
-        terminals[i].assign(req->terminal_sccs.begin() + static_cast<std::ptrdiff_t>(next),
-                            req->terminal_sccs.begin() + static_cast<std::ptrdiff_t>(next + n));
+        for (size_t t {next}; t < next + n; ++t) terminals[i].push_back(req->names[req->terminal_sccs[t]]);
         next += n;
     }
     m_module_ss->closeMetaState(m_current_meta_state, terminals);
+    // It may have been merged into an equivalent metastate by a reduction: the next request names the next one
+    m_current_meta_state = nullptr;
 }

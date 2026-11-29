@@ -35,6 +35,10 @@ namespace dss {
         [[nodiscard]] bool isTerminal() const { return m_terminal; }
         void setTerminal(bool v) { m_terminal = v; }
 
+        // Position of the SCC in the SCCs of its local graph (LocalGraph::getListSCCs())
+        [[nodiscard]] uint32_t getIndex() const { return m_index; }
+        void setIndex(const uint32_t index) { m_index = index; }
+
         [[nodiscard]] LocalGraph *getParent() const { return m_parent; }
         void setParent(LocalGraph *graph) { m_parent = graph; }
 
@@ -47,6 +51,7 @@ namespace dss {
         std::vector<Marking *> m_list;
         std::string m_name;
         LocalGraph *m_parent {nullptr};
+        uint32_t m_index {};
         bool m_terminal {};
     };
 }

@@ -27,11 +27,24 @@ SyncTransitionService::SyncTransitionService(dss::PetriNet  *petri):Node("sync_t
         	LOG_INFO(rclcpp::get_logger("rclcpp"), "Waiting for service...\n");
         }
 
-        auto result {client->async_send_request(request)};
-        if (rclcpp::spin_until_future_complete(this->get_node_base_interface(),result) == rclcpp::FutureReturnCode::SUCCESS) {
- 			LOG_INFO(rclcpp::get_logger("rclcpp"), "Synced transitions\n");
- 		} else {
- 			RCLCPP_ERROR(rclcpp::get_logger("rclcpp"), "Failed to sync transitions!\n");
+        /*
+         * The service may be discovered by this node before the master node discovers the reader of its responses:
+         * the master node then cannot send the response (rmw: "client will not receive response"). Without a
+         * response within 1 s, the request is sent again (the master node registers each module once)
+         */
+        while (rclcpp::ok()) {
+            auto result {client->async_send_request(request)};
+            const auto code {rclcpp::spin_until_future_complete(this->get_node_base_interface(), result, 1s)};
+            if (code == rclcpp::FutureReturnCode::SUCCESS) {
+                LOG_INFO(rclcpp::get_logger("rclcpp"), "Synced transitions\n");
+                break;
+            }
+            client->remove_pending_request(result);
+            if (code == rclcpp::FutureReturnCode::INTERRUPTED) {
+                RCLCPP_ERROR(rclcpp::get_logger("rclcpp"), "Failed to sync transitions!\n");
+                break;
+            }
+            RCLCPP_WARN(rclcpp::get_logger("rclcpp"), "No answer to the registration of the sync transitions: sent again");
         }
         m_should_shutdown=true;
     }
@@ -40,6 +53,8 @@ SyncTransitionService::SyncTransitionService(dss::PetriNet  *petri):Node("sync_t
 void SyncTransitionService::syncTransitionsService(const std::shared_ptr<ros2dss::SyncTransition::Request> request,
  std::shared_ptr<ros2dss::SyncTransition::Response> response)  {
 	(void)response;
+	// A module whose response has been lost sends its request again: it is registered once
+	if (!m_registered.insert(request->id).second) return;
 	++m_request_count;
 	LOG_INFO(rclcpp::get_logger("rclcpp"), "Received transitions from %d:\n",request->id);
     auto manageFusion {m_petri->getManageTransitionFusionSet()};

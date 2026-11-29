@@ -17,7 +17,7 @@ namespace dss {
     public:
         void setName(const string &name);
 
-        string getName() const;
+        [[nodiscard]] const string &getName() const { return m_name; }
 
         Node() = default;
 

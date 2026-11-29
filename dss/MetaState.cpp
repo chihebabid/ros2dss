@@ -11,9 +11,15 @@
 
 namespace dss {
     uint32_t MetaState::m_counter {0};
+    std::vector<MetaState *> MetaState::s_registry;
 
     MetaState::MetaState(LocalGraph *graph, const size_t modules, const size_t module)
         : m_metastate_name(modules), m_graph(graph), m_id_module(module), m_id(m_counter++) {
+        s_registry.push_back(this); // m_id == its position
+    }
+
+    MetaState::~MetaState() {
+        s_registry[m_id] = nullptr;
     }
 
     std::vector<std::string> MetaState::getNameStrings() const {
@@ -33,9 +39,8 @@ namespace dss {
         return res;
     }
 
-    void MetaState::absorbNames(const MetaState &merged) {
-        const uint32_t *name {&merged.m_metastate_name[0]};
-        m_merged_names.insert(m_merged_names.end(), name, name + merged.m_metastate_name.size());
+    void MetaState::absorbNames(const uint32_t *own_name, const MetaState &merged) {
+        m_merged_names.push_back(own_name);
         m_merged_names.insert(m_merged_names.end(), merged.m_merged_names.begin(), merged.m_merged_names.end());
     }
 
@@ -56,7 +61,7 @@ namespace dss {
     size_t MetaState::ArcHash::operator()(const uint32_t pos) const {
         const ArcSync &arc {ms->m_arcs[pos]};
         size_t hash {(arc.getLabelId() ^ 0x9e3779b97f4a7c15ULL) * 1099511628211ULL};
-        hash = (hash ^ reinterpret_cast<std::uintptr_t>(arc.getDestination())) * 1099511628211ULL;
+        hash = (hash ^ arc.getDestinationId()) * 1099511628211ULL;
         const uint32_t *product {ms->getSourceProduct(pos)};
         for (size_t i {}; i < ms->m_metastate_name.size(); ++i) hash = (hash ^ product[i]) * 1099511628211ULL;
         return hash;
@@ -64,7 +69,7 @@ namespace dss {
 
     bool MetaState::ArcEqual::operator()(const uint32_t a, const uint32_t b) const {
         const ArcSync &arc_a {ms->m_arcs[a]}, &arc_b {ms->m_arcs[b]};
-        if (arc_a.getLabelId() != arc_b.getLabelId() || arc_a.getDestination() != arc_b.getDestination()) return false;
+        if (arc_a.getLabelId() != arc_b.getLabelId() || arc_a.getDestinationId() != arc_b.getDestinationId()) return false;
         const size_t modules {ms->m_metastate_name.size()};
         return std::equal(ms->getSourceProduct(a), ms->getSourceProduct(a) + modules, ms->getSourceProduct(b));
     }
@@ -72,21 +77,28 @@ namespace dss {
     void MetaState::addSyncArc(const ArrayModel<std::string> &source, const std::string &label,
                                MetaState *destination) {
         auto &names {NameTable::instance()};
-        const uint32_t label_id {names.intern(label)};
+        ArrayModel<uint32_t> ids(source.size());
+        for (size_t i {}; i < source.size(); ++i) ids[i] = names.intern(source[i]);
+        addSyncArc(ids, names.intern(label), destination);
+    }
+
+    void MetaState::addSyncArc(const ArrayModel<uint32_t> &source, const uint32_t label_id, MetaState *destination) {
         // The candidate arc is appended, then removed if an equal one exists
         const auto pos {static_cast<uint32_t>(m_arcs.size())};
         m_arcs.emplace_back(destination, label_id, nullptr);
-        for (size_t i {}; i < source.size(); ++i) m_source_products.push_back(names.intern(source[i]));
+        for (size_t i {}; i < source.size(); ++i) m_source_products.push_back(source[i]);
         if (!m_arcs_index.insert(pos).second) {
             m_arcs.pop_back();
             m_source_products.resize(m_source_products.size() - source.size());
             return;
         }
         if (label_id != NameTable::tau_id) {
-            SCC *source_scc {findSCCByName(source[m_id_module])};
+            const auto &names {NameTable::instance()};
+            const std::string &scc_name {names.name(source[m_id_module])};
+            SCC *source_scc {findSCCByName(scc_name)};
             if (!source_scc) {
-                std::cerr << "MetaState " << toString() << ": no SCC named " << source[m_id_module]
-                          << " for the arc labelled " << label << "\n";
+                std::cerr << "MetaState " << toString() << ": no SCC named " << scc_name
+                          << " for the arc labelled " << names.name(label_id) << "\n";
             }
             m_arcs.back() = ArcSync(destination, label_id, source_scc);
         }
@@ -104,15 +116,15 @@ namespace dss {
         // Equal for the module: same label, same source SCC of the module, same destination
         struct Key {
             uint32_t label;
-            const SCC *scc;
-            const MetaState *destination;
+            uint32_t scc;
+            uint32_t destination;
             bool operator==(const Key &) const = default;
         };
         struct KeyHash {
             size_t operator()(const Key &k) const {
                 size_t hash {(k.label ^ 0x9e3779b97f4a7c15ULL) * 1099511628211ULL};
-                hash = (hash ^ reinterpret_cast<std::uintptr_t>(k.scc)) * 1099511628211ULL;
-                return (hash ^ reinterpret_cast<std::uintptr_t>(k.destination)) * 1099511628211ULL;
+                hash = (hash ^ k.scc) * 1099511628211ULL;
+                return (hash ^ k.destination) * 1099511628211ULL;
             }
         };
         const size_t before {m_arcs.size()};
@@ -121,7 +133,7 @@ namespace dss {
         size_t kept {};
         for (size_t read {}; read < before; ++read) {
             const ArcSync &arc {m_arcs[read]};
-            if (seen.insert({arc.getLabelId(), arc.getSourceSCC(), arc.getDestination()}).second) {
+            if (seen.insert({arc.getLabelId(), arc.getSourceSCCIndex(), arc.getDestinationId()}).second) {
                 m_arcs[kept++] = arc;
             }
         }

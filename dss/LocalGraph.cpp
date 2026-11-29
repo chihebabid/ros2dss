@@ -34,6 +34,7 @@ namespace dss {
      */
     void LocalGraph::computeSCCTarjan() {
         const size_t n {m_nodes.size()};
+        for (const auto marking: m_nodes) marking->shrinkSucc(); // All the successors are known
 
         std::vector<int> index(n, -1), lowlink(n, 0);
         std::vector<char> on_stack(n, 0);
@@ -81,6 +82,7 @@ namespace dss {
                         on_stack[w] = 0;
                         scc->addState(m_nodes[w]);
                     } while (w != v);
+                    scc->setIndex(static_cast<uint32_t>(m_sccs.size()));
                     m_sccs.emplace_back(scc);
                 }
             }

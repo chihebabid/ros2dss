@@ -281,8 +281,17 @@ namespace dss {
         LocalGraph *stored {graph.get()};
         m_graphs.push_back(std::move(graph));
         m_graph_index.emplace(hash, stored);
+        /*
+         * A marking of the initial SCC is indexed with it, even if it is already indexed with a non initial SCC of
+         * another graph: getLocalGraph() then finds this graph directly instead of exploring it again. Both SCCs have
+         * the same markings, hence the same name (getReachedSCCName() is not changed).
+         */
+        const SCC *initial {stored->getInitialSCC()};
         for (const auto scc: stored->getListSCCs()) {
-            for (const auto m: *scc->getListStates()) m_scc_index.emplace(m, scc);
+            for (const auto m: *scc->getListStates()) {
+                if (scc == initial) m_scc_index.insert_or_assign(m, scc);
+                else m_scc_index.emplace(m, scc);
+            }
         }
         return stored;
     }

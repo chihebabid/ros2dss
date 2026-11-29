@@ -1,13 +1,16 @@
 # Sync arcs to add from the current metastate of a module (one arc per product), in this order.
+# Every distinct string of the request (transition, SCC name) is sent once, in names: the other arrays refer to the
+# strings by their index in names.
 # The products are flattened: product k is made of the elements [k * modules, (k + 1) * modules) of the arrays.
 uint32 modules           # Number of modules (components of a product)
-string[] transitions     # Fused transition of each arc
-string[] source_product  # Source products of the arcs ("-" for the modules not synchronised on the transition)
-string[] target_ms       # Names of the destination metastates
+string[] names           # Distinct strings of the request
+uint32[] transitions     # Fused transition of each arc
+uint32[] source_product  # Source products of the arcs ("-" for the modules not synchronised on the transition)
+uint32[] target_ms       # Names of the destination metastates
 bool[] is_new            # True if the destination metastate is new (it has to be built)
 # Terminal SCCs of the metastate named as the current one, in each module: the arcs of the current metastate are then
 # complete, so its sync-closure is computed and its arcs compacted. terminal_sccs is split by terminal_counts (one count
 # per module).
-string[] terminal_sccs
+uint32[] terminal_sccs
 uint32[] terminal_counts
 ---

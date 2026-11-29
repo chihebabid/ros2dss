@@ -2,14 +2,14 @@
 // Created by chiheb on 04/02/25.
 //
 
+#include <unordered_map>
 #include <iomanip>
 #include "gmisc.h"
 
 using namespace std::chrono_literals;
 
 MasterNode::MasterNode(dss::PetriNet *petri,
-                       std::shared_ptr<rclcpp::executors::MultiThreadedExecutor>
-                       _executor): BaseNode(petri, "dss_master"), m_executor(_executor),
+                       std::shared_ptr<rclcpp::Executor> _executor): BaseNode(petri, "dss_master"), m_executor(_executor),
                                    m_ack_modules(petri->getModulesCount()),
                                    m_metastate_building_name(petri->getModulesCount()),
                                    ml_module_stats(petri->getModulesCount()) {
@@ -244,6 +244,15 @@ auto MasterNode::exploreMetaState() -> void {
 
     auto request {std::make_shared<ros2dss::InfoFiring::Request>()};
     request->modules = modules;
+    // Every distinct string is sent once (request->names), referred to by its index: from NameTable ids to indices
+    auto &table {dss::NameTable::instance()};
+    std::unordered_map<uint32_t, uint32_t> indices;
+    const auto index_of {[&](const uint32_t id) {
+        const auto [it, inserted] {indices.try_emplace(id, static_cast<uint32_t>(request->names.size()))};
+        if (inserted) request->names.push_back(table.name(id));
+        return it->second;
+    }};
+    dss::ArrayModel<uint32_t> source_ids(modules), dest_ids(modules);
     // The fusion sets are fired in the reverse order of their names
     for (auto it {enabled_fusion_sets.rbegin()}; it != enabled_fusion_sets.rend(); ++it) {
         const std::string &transition {*it};
@@ -259,21 +268,27 @@ auto MasterNode::exploreMetaState() -> void {
                                            i == 0 ? m_current_meta_state->getInitialMarking() : nullptr});
             }
         }
-        const std::string label {m_petri->isSynchronisedOn(transition) ? transition : dss::ArcSync::tau};
+        const uint32_t transition_id {table.intern(transition)};
+        const uint32_t transition_index {index_of(transition_id)};
+        const uint32_t label_id {m_petri->isSynchronisedOn(transition) ? transition_id : dss::NameTable::tau_id};
         for (auto &[source, dest_name, reached]: dss::buildMetaStatesNames(received_scc)) {
-            auto dest_ms {m_module_ss->findMetaState(dest_name)};
+            for (size_t i {}; i < modules; ++i) {
+                source_ids[i] = table.intern(source[i]);
+                dest_ids[i] = table.intern(dest_name[i]);
+            }
+            auto dest_ms {m_module_ss->findMetaState(dest_ids)};
             const bool is_new {dest_ms == nullptr};
             if (is_new) {
                 dest_ms = m_petri->getMetaState(*reached);
-                dest_ms->setName(dest_name);
+                dest_ms->setName(dest_ids);
                 m_module_ss->insertMS(dest_ms);
                 m_meta_states_stack.push(dest_ms);
             }
-            m_current_meta_state->addSyncArc(source, label, dest_ms);
-            request->transitions.push_back(transition);
+            m_current_meta_state->addSyncArc(source_ids, label_id, dest_ms);
+            request->transitions.push_back(transition_index);
             for (size_t i {}; i < modules; ++i) {
-                request->source_product.push_back(source[i]);
-                request->target_ms.push_back(dest_name[i]);
+                request->source_product.push_back(index_of(source_ids[i]));
+                request->target_ms.push_back(index_of(dest_ids[i]));
             }
             request->is_new.push_back(is_new);
         }
@@ -282,12 +297,14 @@ auto MasterNode::exploreMetaState() -> void {
     // 3. Sync arcs of the other modules
     for (const auto &list: terminals) {
         request->terminal_counts.push_back(static_cast<uint32_t>(list.size()));
-        request->terminal_sccs.insert(request->terminal_sccs.end(), list.begin(), list.end());
+        for (const auto &scc: list) request->terminal_sccs.push_back(index_of(table.intern(scc)));
     }
     sendFiringInfoRequest(request);
     // 4. The arcs of the current metastate are complete: sync-closure, then compaction (each module does the same
     // when it receives the request)
     m_module_ss->closeMetaState(m_current_meta_state, terminals);
+    // It may have been merged into an equivalent metastate by a reduction: the next one is taken from the stack
+    m_current_meta_state = nullptr;
 }
 
 /*

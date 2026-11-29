@@ -4,6 +4,9 @@
 
 #include <chrono>
 #include <fstream>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #include "gmisc.h"
 
 
@@ -13,6 +16,8 @@ BaseNode::BaseNode(dss::PetriNet *petri, const string &name): Node(name, rclcpp:
     m_info_received(petri->getModulesCount(), false) {
     LOG_INFO(get_logger(), "My node name %s: ", this->get_name());
     m_info_received[m_petri->getPetriID()] = true;
+    // With -r, the closed metastates are also reduced during the construction (the final reduction completes it)
+    m_module_ss->setReductionDuringConstruction(_enabled_reduction);
 
     // Every node keeps the information of all the modules, even if it subscribes after its publication
     rclcpp::QoS qos(rclcpp::KeepLast(petri->getModulesCount()));
@@ -76,12 +81,20 @@ auto BaseNode::finalize() -> void {
     m_module_ss->compactSyncArcs();
     // SCCs where the module may stay forever because another module can loop forever
     m_module_ss->markOthersCanLoop(m_cyclic_sccs);
+    // Only needed by the construction
+    decltype(m_cyclic_sccs)().swap(m_cyclic_sccs);
 
     if (!_dot_file.empty()) {
         if (writeDot(_dot_file)) RCLCPP_INFO(get_logger(), "Graph of module %u saved in %s", m_petri->getPetriID(),
                                              _dot_file.c_str());
         else RCLCPP_ERROR(get_logger(), "Cannot write the graph in %s", _dot_file.c_str());
     }
+
+    // The name index and the merged names are only needed by the construction
+    m_module_ss->releaseConstructionData();
+#ifdef __GLIBC__
+    malloc_trim(0); // The memory freed since the construction (merged metastates, indexes) is given back to the system
+#endif
 
     m_stats = m_module_ss->computeStats();
     m_stats.stored_states = m_petri->getStoredMarkingCount();
@@ -215,7 +228,7 @@ auto BaseNode::writeDot(const std::string &filename) const -> bool {
         size_t loop_count {};
         for (const auto &arc: ms->getSyncSucc()) {
             const dss::MetaState *dest {arc.getDestination()};
-            const dss::SCC *source_scc {arc.getSourceSCC()};
+            const dss::SCC *source_scc {arc.getSourceSCC(*ms)};
             const std::string label {dotQuote("(" + (source_scc ? source_scc->getName() : dss::ArcSync::tau) + "," +
                                               arc.getTransitionName() + ")")};
             if (dest == ms) {

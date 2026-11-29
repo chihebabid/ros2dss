@@ -42,7 +42,6 @@ namespace dss {
 
     ModuleSS::~ModuleSS() {
         for (const auto ms: m_metastates) delete ms;
-        for (const auto ms: m_removed) delete ms;
     }
 
     bool ModuleSS::insertMS(MetaState *ms) {
@@ -87,12 +86,21 @@ namespace dss {
     }
 
     MetaState *ModuleSS::getInitialMetaState() const {
-        return findMetaState(m_initial_name);
+        return m_initial_ms ? m_initial_ms : findMetaState(m_initial_name);
     }
 
     Marking *ModuleSS::getInitialMarking() const {
+        if (m_initial_state) return m_initial_state;
         const MetaState *ms {getInitialMetaState()};
         return ms && m_initial_marking ? ms->existMarking(m_initial_marking.get()) : nullptr;
+    }
+
+    void ModuleSS::releaseConstructionData() {
+        m_initial_ms = getInitialMetaState();
+        m_initial_state = getInitialMarking();
+        NameIndex<MetaState *>().swap(m_name_index);
+        for (const auto ms: m_metastates) ms->releaseMergedNames();
+        m_merged_ids.clear();
     }
 
     std::vector<const uint32_t *> ModuleSS::getMaxProductOfTerminalSCCs(
@@ -189,28 +197,77 @@ namespace dss {
         }
     }
 
+    bool ModuleSS::closeMetaState(MetaState *ms, const std::vector<std::vector<std::string>> &terminals) {
+        computeSyncClosedSCC(ms, terminals);
+        ms->compactSyncArcs();
+        ms->setClosed();
+        ++m_closed_count;
+        if (!m_reduce_during_construction) return false;
+        // Once the closed metastates have doubled since the last reduction (its cost is linear in their number)
+        ++m_closed_since_reduction;
+        const size_t closed_at_last_reduction {m_closed_count - m_closed_since_reduction};
+        if (m_closed_since_reduction < std::max(min_closed_before_reduction, closed_at_last_reduction)) return false;
+        ++m_reductions;
+        reduceByBisimulation();
+        m_closed_since_reduction = 0;
+        return true;
+    }
+
+    const uint32_t *ModuleSS::IdArena::store(const uint32_t *ids, const size_t size) {
+        if (m_chunks.empty() || m_used + size > chunk_size) {
+            m_chunks.push_back(std::make_unique<uint32_t[]>(std::max(chunk_size, size)));
+            m_used = 0;
+        }
+        uint32_t *copy {m_chunks.back().get() + m_used};
+        std::copy_n(ids, size, copy);
+        m_used += size;
+        return copy;
+    }
+
+    void ModuleSS::IdArena::clear() {
+        std::vector<std::unique_ptr<uint32_t[]>>().swap(m_chunks);
+        m_used = 0;
+    }
+
+    void ModuleSS::mergeNames(MetaState *merged, MetaState *target) {
+        // The name of merged is moved to the arena (merged is destroyed); its names lead to target from now on
+        const auto size {static_cast<uint32_t>(merged->getName().size())};
+        const uint32_t *own {&merged->getName()[0]};
+        m_name_index.erase(NameKey {own, size});
+        const uint32_t *copy {m_merged_ids.store(own, size)};
+        m_name_index[NameKey {copy, size}] = target;
+        for (size_t i {}; i < merged->getMergedNameCount(); ++i) m_name_index[NameKey {merged->getMergedName(i), size}] = target;
+        target->absorbNames(copy, *merged);
+    }
+
     size_t ModuleSS::reduceByBisimulation() {
-        const size_t n {m_metastates.size()};
+        // The closed metastates are numbered (slot); an open one is only equivalent to itself, identified by its id
+        std::vector<MetaState *> closed;
+        closed.reserve(m_closed_count);
+        for (const auto ms: m_metastates) {
+            if (ms->isClosed()) {
+                ms->setSlot(static_cast<uint32_t>(closed.size()));
+                closed.push_back(ms);
+            }
+        }
+        const size_t n {closed.size()};
         if (n < 2) return 0;
-        // Position of each metastate, indexed by its rank
-        size_t rank_count {};
-        for (const auto ms: m_metastates) rank_count = std::max(rank_count, ms->getRank() + 1);
-        std::vector<uint32_t> position_of_rank(rank_count);
-        for (uint32_t i {}; i < n; ++i) position_of_rank[m_metastates[i]->getRank()] = i;
-        const auto destination {[&position_of_rank](const ArcSync &arc) {
-            return position_of_rank[arc.getDestination()->getRank()];
+        std::vector<uint32_t> block(n);
+        // Block of the destination of an arc: its block if it is closed, its own (unique) value otherwise
+        const auto destination_block {[&block](const ArcSync &arc) -> uint64_t {
+            const MetaState *dest {arc.getDestination()};
+            return dest->isClosed() ? block[dest->getSlot()] : (uint64_t {1} << 32) | dest->getId();
         }};
 
         // Initial partition: same markings
-        std::vector<uint32_t> block(n);
         size_t block_count {};
         {
             std::unordered_map<size_t, std::vector<uint32_t>> blocks_of_hash; // content hash -> blocks
             std::vector<uint32_t> first_of_block;                           // a metastate of each block
             for (uint32_t i {}; i < n; ++i) {
-                auto &candidates {blocks_of_hash[m_metastates[i]->contentHash()]};
+                auto &candidates {blocks_of_hash[closed[i]->contentHash()]};
                 const auto it {std::find_if(candidates.begin(), candidates.end(), [&](const uint32_t b) {
-                    return *m_metastates[first_of_block[b]] == *m_metastates[i];
+                    return *closed[first_of_block[b]] == *closed[i];
                 })};
                 if (it != candidates.end()) {
                     block[i] = *it;
@@ -222,76 +279,87 @@ namespace dss {
             }
         }
 
-        // Refinement: the new block of a metastate is given by its block and the set of (label, block of the
-        // destination) of its arcs; it stops when no block is split any more
-        struct SignatureHash {
-            size_t operator()(const std::vector<uint64_t> &signature) const {
-                size_t hash {signature.size()};
-                for (const auto value: signature) hash = (hash ^ value) * 1099511628211ULL;
-                return hash;
-            }
-        };
-        std::vector<std::pair<uint64_t, uint64_t>> labels;
-        std::vector<uint64_t> signature;
+        /*
+         * Refinement: the new block of a metastate is given by its block and the set of (label, block of the
+         * destination) of its arcs (its signature); it stops when no block is split any more. The signatures are not
+         * stored (they are large: one pair per distinct arc): a new block only keeps its first metastate, whose
+         * signature is computed again when another metastate has the same hash, to compare them exactly
+         */
+        std::vector<std::pair<uint64_t, uint64_t>> current, other;
+        const auto signature {[&](const uint32_t i, std::vector<std::pair<uint64_t, uint64_t>> &result) {
+            result.clear();
+            result.emplace_back(block[i], 0); // Its block first
+            for (const auto &arc: closed[i]->getSyncSucc()) result.emplace_back(arc.getLabelId(), destination_block(arc));
+            std::sort(result.begin() + 1, result.end());
+            result.erase(std::unique(result.begin() + 1, result.end()), result.end());
+        }};
+        std::unordered_multimap<size_t, uint32_t> blocks_of_hash; // Hash of a signature -> first metastate of a new block
+        std::vector<uint32_t> next(n);
         while (true) {
-            std::unordered_map<std::vector<uint64_t>, uint32_t, SignatureHash> new_blocks;
-            new_blocks.reserve(block_count * 2);
-            std::vector<uint32_t> next(n);
+            blocks_of_hash.clear();
+            blocks_of_hash.reserve(block_count * 2);
+            size_t new_count {};
             for (uint32_t i {}; i < n; ++i) {
-                labels.clear();
-                for (const auto &arc: m_metastates[i]->getSyncSucc()) {
-                    labels.emplace_back(arc.getLabelId(), block[destination(arc)]);
+                signature(i, current);
+                size_t hash {0xcbf29ce484222325ULL};
+                for (const auto &[a, b]: current) hash = ((hash ^ a) * 1099511628211ULL ^ b) * 1099511628211ULL;
+                const auto [first, last] {blocks_of_hash.equal_range(hash)};
+                const auto found {std::find_if(first, last, [&](const auto &entry) {
+                    signature(entry.second, other);
+                    return other == current;
+                })};
+                if (found != last) {
+                    next[i] = next[found->second];
+                } else {
+                    next[i] = static_cast<uint32_t>(new_count++);
+                    blocks_of_hash.emplace(hash, i);
                 }
-                std::sort(labels.begin(), labels.end());
-                labels.erase(std::unique(labels.begin(), labels.end()), labels.end());
-                signature.assign(1, block[i]);
-                for (const auto &[label, dest_block]: labels) {
-                    signature.push_back(label);
-                    signature.push_back(dest_block);
-                }
-                next[i] = new_blocks.emplace(signature, static_cast<uint32_t>(new_blocks.size())).first->second;
             }
-            block = std::move(next);
-            if (new_blocks.size() == block_count) break;
-            block_count = new_blocks.size();
+            block.swap(next);
+            if (new_count == block_count) break;
+            block_count = new_count;
         }
         if (block_count == n) return 0;
 
         // Representative of each block: its first inserted metastate
         std::vector<MetaState *> representative(block_count, nullptr);
         for (uint32_t i {}; i < n; ++i) {
-            if (!representative[block[i]]) representative[block[i]] = m_metastates[i];
+            if (!representative[block[i]]) representative[block[i]] = closed[i];
         }
-        // Redirect the arcs to the representatives
+        // Redirect the arcs to the representatives (the arcs of the merged metastates are dropped with them)
+        std::vector<MetaState *> redirected;
         for (uint32_t i {}; i < n; ++i) {
-            for (auto &arc: m_metastates[i]->getSyncSucc()) {
-                arc.setDestination(representative[block[destination(arc)]]);
+            if (representative[block[i]] != closed[i]) continue;
+            bool changed {false};
+            for (auto &arc: closed[i]->getSyncSucc()) {
+                const MetaState *dest {arc.getDestination()};
+                if (!dest->isClosed()) continue;
+                MetaState *target {representative[block[dest->getSlot()]]};
+                if (target != dest) {
+                    arc.setDestination(target);
+                    changed = true;
+                }
             }
+            if (changed) redirected.push_back(closed[i]);
         }
-        // Merge the other metastates into their representative: they lose their arcs and leave the module
+        // Merge the other metastates into their representative: their names lead to it, then they are freed (their
+        // markings and SCCs belong to the local graphs of the Petri net)
+        std::vector<char> merged(n, 0);
         size_t removed {};
-        std::vector<MetaState *> kept;
-        kept.reserve(block_count);
         for (uint32_t i {}; i < n; ++i) {
-            MetaState *ms {m_metastates[i]};
             MetaState *target {representative[block[i]]};
-            if (target == ms) {
-                kept.push_back(ms);
-                continue;
-            }
-            target->absorbNames(*ms);
-            ms->clearSyncArcs();
-            m_removed.push_back(ms);
+            if (target == closed[i]) continue;
+            mergeNames(closed[i], target);
+            merged[i] = 1;
             ++removed;
         }
-        m_metastates = std::move(kept);
-        // Every name now leads to its representative
-        m_name_index.clear();
-        for (const auto ms: m_metastates) {
-            m_name_index.emplace(nameKey(ms->getName()), ms);
-            const auto size {static_cast<uint32_t>(ms->getName().size())};
-            for (size_t i {}; i < ms->getMergedNameCount(); ++i) m_name_index.emplace(NameKey {ms->getMergedName(i), size}, ms);
+        std::erase_if(m_metastates, [&merged](const MetaState *ms) { return ms->isClosed() && merged[ms->getSlot()]; });
+        for (uint32_t i {}; i < n; ++i) {
+            if (merged[i]) delete closed[i];
         }
+        m_closed_count -= removed;
+        // The arcs that lead to the same representative are now equal
+        for (const auto ms: redirected) ms->compactSyncArcs();
         return removed;
     }
 

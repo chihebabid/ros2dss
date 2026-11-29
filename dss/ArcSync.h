@@ -19,15 +19,17 @@ namespace dss {
      *    reduction by bisimulation can merge more metastates;
      *  - its destination metastate.
      * The component of the module in the source product is resolved into an SCC of the source metastate.
-     * The label is an id of the NameTable: an arc only holds three words.
+     * An arc holds three 32-bit words (12 bytes): the id of its destination (MetaState::getId(), resolved by
+     * MetaState::byId()), the NameTable id of its label and the index of its source SCC in the local graph of the
+     * source metastate (SCC::getIndex()). Most of the memory of the construction is made of these arcs.
      */
     class ArcSync {
     public:
         static inline const std::string tau {"-"};
+        static constexpr uint32_t no_scc {UINT32_MAX};
 
-        ArcSync(MetaState *destination, const uint32_t label, SCC *source_scc)
-            : m_destination(destination), m_source_scc(source_scc), m_label(label) {
-        }
+        // Defined in MetaState.h (they need MetaState and SCC)
+        ArcSync(const MetaState *destination, uint32_t label, const SCC *source_scc);
 
         [[nodiscard]] const std::string &getTransitionName() const { return NameTable::instance().name(m_label); }
         [[nodiscard]] uint32_t getLabelId() const { return m_label; }
@@ -35,17 +37,21 @@ namespace dss {
         // True if the module of the metastate of the arc takes part in the synchronisation
         [[nodiscard]] bool isSynchronised() const { return m_label != NameTable::tau_id; }
 
-        // SCC of the module in the source product, nullptr if the module does not take part ("-")
-        [[nodiscard]] SCC *getSourceSCC() const { return m_source_scc; }
+        // Index of the SCC of the module in the source product (SCC::getIndex()), no_scc if the module does not take
+        // part ("-")
+        [[nodiscard]] uint32_t getSourceSCCIndex() const { return m_source_scc; }
+        // SCC of the module in the source product, source being the metastate of the arc; nullptr if "-"
+        [[nodiscard]] SCC *getSourceSCC(const MetaState &source) const;
 
-        [[nodiscard]] MetaState *getMetaStateDest() const { return m_destination; }
-        [[nodiscard]] MetaState *getDestination() const { return m_destination; }
-        void setDestination(MetaState *destination) { m_destination = destination; }
+        [[nodiscard]] uint32_t getDestinationId() const { return m_destination; }
+        [[nodiscard]] MetaState *getDestination() const;
+        void setDestination(const MetaState *destination);
 
     private:
-        MetaState *m_destination;
-        SCC *m_source_scc;
+        uint32_t m_destination;
         uint32_t m_label;
+        uint32_t m_source_scc;
     };
+    static_assert(sizeof(ArcSync) == 12);
 }
 #endif // DSS_ARCSYNC_H
