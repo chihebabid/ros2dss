@@ -1,0 +1,86 @@
+Total : 3
+Module : 2
+
+Places
+    Marquage : 3;
+    Active_3, Active_4
+    Marquage : 1;
+    Memory_3, Memory_4
+    Marquage : 0;
+    Ext_Mem_Acc_3_1, Ext_Mem_Acc_3_2, Ext_Mem_Acc_3_4, Ext_Mem_Acc_3_5, Ext_Mem_Acc_4_1, Ext_Mem_Acc_4_2, Ext_Mem_Acc_4_3, Ext_Mem_Acc_4_5, OwnMemAcc_3, OwnMemAcc_4, Queue_3, Queue_4
+End
+Transitions
+    Begin_Ext_Acc_1_3, Begin_Ext_Acc_1_4, Begin_Ext_Acc_2_3, Begin_Ext_Acc_2_4, Begin_Ext_Acc_3_1, Begin_Ext_Acc_3_2, Begin_Ext_Acc_3_4, Begin_Ext_Acc_3_5, Begin_Ext_Acc_4_1, Begin_Ext_Acc_4_2, Begin_Ext_Acc_4_3, Begin_Ext_Acc_4_5, Begin_Ext_Acc_5_3, Begin_Ext_Acc_5_4, Begin_Own_Acc_3, Begin_Own_Acc_4, End_Ext_Acc_1_3, End_Ext_Acc_1_4, End_Ext_Acc_2_3, End_Ext_Acc_2_4, End_Ext_Acc_3_1, End_Ext_Acc_3_2, End_Ext_Acc_3_4, End_Ext_Acc_3_5, End_Ext_Acc_4_1, End_Ext_Acc_4_2, End_Ext_Acc_4_3, End_Ext_Acc_4_5, End_Ext_Acc_5_3, End_Ext_Acc_5_4, End_Own_Acc_3_3, End_Own_Acc_4_4, Req_Ext_Acc_3, Req_Ext_Acc_4
+End
+Input
+    Begin_Ext_Acc_1_3 [ Memory_3 ]
+    Begin_Ext_Acc_1_4 [ Memory_4 ]
+    Begin_Ext_Acc_2_3 [ Memory_3 ]
+    Begin_Ext_Acc_2_4 [ Memory_4 ]
+    Begin_Ext_Acc_3_1 [ Queue_3 ]
+    Begin_Ext_Acc_3_2 [ Queue_3 ]
+    Begin_Ext_Acc_3_4 [ Queue_3 ]
+    Begin_Ext_Acc_3_4 [ Memory_4 ]
+    Begin_Ext_Acc_3_5 [ Queue_3 ]
+    Begin_Ext_Acc_4_1 [ Queue_4 ]
+    Begin_Ext_Acc_4_2 [ Queue_4 ]
+    Begin_Ext_Acc_4_3 [ Memory_3 ]
+    Begin_Ext_Acc_4_3 [ Queue_4 ]
+    Begin_Ext_Acc_4_5 [ Queue_4 ]
+    Begin_Ext_Acc_5_3 [ Memory_3 ]
+    Begin_Ext_Acc_5_4 [ Memory_4 ]
+    Begin_Own_Acc_3 [ Active_3 ]
+    Begin_Own_Acc_4 [ Active_4 ]
+    End_Ext_Acc_3_1 [ Ext_Mem_Acc_3_1 ]
+    End_Ext_Acc_3_2 [ Ext_Mem_Acc_3_2 ]
+    End_Ext_Acc_3_4 [ Ext_Mem_Acc_3_4 ]
+    End_Ext_Acc_3_5 [ Ext_Mem_Acc_3_5 ]
+    End_Ext_Acc_4_1 [ Ext_Mem_Acc_4_1 ]
+    End_Ext_Acc_4_2 [ Ext_Mem_Acc_4_2 ]
+    End_Ext_Acc_4_3 [ Ext_Mem_Acc_4_3 ]
+    End_Ext_Acc_4_5 [ Ext_Mem_Acc_4_5 ]
+    End_Own_Acc_3_3 [ OwnMemAcc_3 ]
+    End_Own_Acc_3_3 [ Memory_3 ]
+    End_Own_Acc_4_4 [ OwnMemAcc_4 ]
+    End_Own_Acc_4_4 [ Memory_4 ]
+    Req_Ext_Acc_3 [ Active_3 ]
+    Req_Ext_Acc_4 [ Active_4 ]
+End
+Output
+    Begin_Ext_Acc_3_1 [ Ext_Mem_Acc_3_1 ]
+    Begin_Ext_Acc_3_2 [ Ext_Mem_Acc_3_2 ]
+    Begin_Ext_Acc_3_4 [ Ext_Mem_Acc_3_4 ]
+    Begin_Ext_Acc_3_5 [ Ext_Mem_Acc_3_5 ]
+    Begin_Ext_Acc_4_1 [ Ext_Mem_Acc_4_1 ]
+    Begin_Ext_Acc_4_2 [ Ext_Mem_Acc_4_2 ]
+    Begin_Ext_Acc_4_3 [ Ext_Mem_Acc_4_3 ]
+    Begin_Ext_Acc_4_5 [ Ext_Mem_Acc_4_5 ]
+    Begin_Own_Acc_3 [ OwnMemAcc_3 ]
+    Begin_Own_Acc_4 [ OwnMemAcc_4 ]
+    End_Ext_Acc_1_3 [ Memory_3 ]
+    End_Ext_Acc_1_4 [ Memory_4 ]
+    End_Ext_Acc_2_3 [ Memory_3 ]
+    End_Ext_Acc_2_4 [ Memory_4 ]
+    End_Ext_Acc_3_1 [ Active_3 ]
+    End_Ext_Acc_3_2 [ Active_3 ]
+    End_Ext_Acc_3_4 [ Active_3 ]
+    End_Ext_Acc_3_4 [ Memory_4 ]
+    End_Ext_Acc_3_5 [ Active_3 ]
+    End_Ext_Acc_4_1 [ Active_4 ]
+    End_Ext_Acc_4_2 [ Active_4 ]
+    End_Ext_Acc_4_3 [ Active_4 ]
+    End_Ext_Acc_4_3 [ Memory_3 ]
+    End_Ext_Acc_4_5 [ Active_4 ]
+    End_Ext_Acc_5_3 [ Memory_3 ]
+    End_Ext_Acc_5_4 [ Memory_4 ]
+    End_Own_Acc_3_3 [ Memory_3 ]
+    End_Own_Acc_3_3 [ Active_3 ]
+    End_Own_Acc_4_4 [ Active_4 ]
+    End_Own_Acc_4_4 [ Memory_4 ]
+    Req_Ext_Acc_3 [ Queue_3 ]
+    Req_Ext_Acc_4 [ Queue_4 ]
+End
+
+Sync
+    Begin_Ext_Acc_1_3, Begin_Ext_Acc_1_4, Begin_Ext_Acc_2_3, Begin_Ext_Acc_2_4, Begin_Ext_Acc_3_1, Begin_Ext_Acc_3_2, Begin_Ext_Acc_3_4, Begin_Ext_Acc_3_5, Begin_Ext_Acc_4_1, Begin_Ext_Acc_4_2, Begin_Ext_Acc_4_3, Begin_Ext_Acc_4_5, Begin_Ext_Acc_5_3, Begin_Ext_Acc_5_4, End_Ext_Acc_1_3, End_Ext_Acc_1_4, End_Ext_Acc_2_3, End_Ext_Acc_2_4, End_Ext_Acc_3_1, End_Ext_Acc_3_2, End_Ext_Acc_3_4, End_Ext_Acc_3_5, End_Ext_Acc_4_1, End_Ext_Acc_4_2, End_Ext_Acc_4_3, End_Ext_Acc_4_5, End_Ext_Acc_5_3, End_Ext_Acc_5_4
+End

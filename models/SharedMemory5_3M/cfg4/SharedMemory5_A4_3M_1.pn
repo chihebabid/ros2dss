@@ -1,0 +1,54 @@
+Total : 3
+Module : 1
+
+Places
+    Marquage : 4;
+    Active_5
+    Marquage : 1;
+    Memory_5
+    Marquage : 0;
+    Ext_Mem_Acc_5_1, Ext_Mem_Acc_5_2, Ext_Mem_Acc_5_3, Ext_Mem_Acc_5_4, OwnMemAcc_5, Queue_5
+End
+Transitions
+    Begin_Ext_Acc_1_5, Begin_Ext_Acc_2_5, Begin_Ext_Acc_3_5, Begin_Ext_Acc_4_5, Begin_Ext_Acc_5_1, Begin_Ext_Acc_5_2, Begin_Ext_Acc_5_3, Begin_Ext_Acc_5_4, Begin_Own_Acc_5, End_Ext_Acc_1_5, End_Ext_Acc_2_5, End_Ext_Acc_3_5, End_Ext_Acc_4_5, End_Ext_Acc_5_1, End_Ext_Acc_5_2, End_Ext_Acc_5_3, End_Ext_Acc_5_4, End_Own_Acc_5_5, Req_Ext_Acc_5
+End
+Input
+    Begin_Ext_Acc_1_5 [ Memory_5 ]
+    Begin_Ext_Acc_2_5 [ Memory_5 ]
+    Begin_Ext_Acc_3_5 [ Memory_5 ]
+    Begin_Ext_Acc_4_5 [ Memory_5 ]
+    Begin_Ext_Acc_5_1 [ Queue_5 ]
+    Begin_Ext_Acc_5_2 [ Queue_5 ]
+    Begin_Ext_Acc_5_3 [ Queue_5 ]
+    Begin_Ext_Acc_5_4 [ Queue_5 ]
+    Begin_Own_Acc_5 [ Active_5 ]
+    End_Ext_Acc_5_1 [ Ext_Mem_Acc_5_1 ]
+    End_Ext_Acc_5_2 [ Ext_Mem_Acc_5_2 ]
+    End_Ext_Acc_5_3 [ Ext_Mem_Acc_5_3 ]
+    End_Ext_Acc_5_4 [ Ext_Mem_Acc_5_4 ]
+    End_Own_Acc_5_5 [ OwnMemAcc_5 ]
+    End_Own_Acc_5_5 [ Memory_5 ]
+    Req_Ext_Acc_5 [ Active_5 ]
+End
+Output
+    Begin_Ext_Acc_5_1 [ Ext_Mem_Acc_5_1 ]
+    Begin_Ext_Acc_5_2 [ Ext_Mem_Acc_5_2 ]
+    Begin_Ext_Acc_5_3 [ Ext_Mem_Acc_5_3 ]
+    Begin_Ext_Acc_5_4 [ Ext_Mem_Acc_5_4 ]
+    Begin_Own_Acc_5 [ OwnMemAcc_5 ]
+    End_Ext_Acc_1_5 [ Memory_5 ]
+    End_Ext_Acc_2_5 [ Memory_5 ]
+    End_Ext_Acc_3_5 [ Memory_5 ]
+    End_Ext_Acc_4_5 [ Memory_5 ]
+    End_Ext_Acc_5_1 [ Active_5 ]
+    End_Ext_Acc_5_2 [ Active_5 ]
+    End_Ext_Acc_5_3 [ Active_5 ]
+    End_Ext_Acc_5_4 [ Active_5 ]
+    End_Own_Acc_5_5 [ Memory_5 ]
+    End_Own_Acc_5_5 [ Active_5 ]
+    Req_Ext_Acc_5 [ Queue_5 ]
+End
+
+Sync
+    Begin_Ext_Acc_1_5, Begin_Ext_Acc_2_5, Begin_Ext_Acc_3_5, Begin_Ext_Acc_4_5, Begin_Ext_Acc_5_1, Begin_Ext_Acc_5_2, Begin_Ext_Acc_5_3, Begin_Ext_Acc_5_4, End_Ext_Acc_1_5, End_Ext_Acc_2_5, End_Ext_Acc_3_5, End_Ext_Acc_4_5, End_Ext_Acc_5_1, End_Ext_Acc_5_2, End_Ext_Acc_5_3, End_Ext_Acc_5_4
+End

@@ -1,0 +1,52 @@
+Total : 3
+Module : 3
+
+Places
+    Marquage : 1;
+    F17, F19, F20, F22, F23, Section_18, Section_21, Section_24
+    Marquage : 0;
+    F18, F21, F24, Section_17, Section_19, Section_20, Section_22, Section_23
+End
+Transitions
+    t1_to_2, t16_to_17, t17_to_18, t18_to_19, t19_to_20, t20_to_21, t21_to_22, t22_to_23, t23_to_24, t24_to_1
+End
+Input
+    t16_to_17 [ F17 ]
+    t17_to_18 [ F18 ]
+    t17_to_18 [ Section_17 ]
+    t18_to_19 [ F19 ]
+    t18_to_19 [ Section_18 ]
+    t19_to_20 [ F20 ]
+    t19_to_20 [ Section_19 ]
+    t20_to_21 [ Section_20 ]
+    t20_to_21 [ F21 ]
+    t21_to_22 [ Section_21 ]
+    t21_to_22 [ F22 ]
+    t22_to_23 [ F23 ]
+    t22_to_23 [ Section_22 ]
+    t23_to_24 [ F24 ]
+    t23_to_24 [ Section_23 ]
+    t24_to_1 [ Section_24 ]
+End
+Output
+    t1_to_2 [ F24 ]
+    t16_to_17 [ Section_17 ]
+    t17_to_18 [ Section_18 ]
+    t18_to_19 [ Section_19 ]
+    t18_to_19 [ F17 ]
+    t19_to_20 [ Section_20 ]
+    t19_to_20 [ F18 ]
+    t20_to_21 [ Section_21 ]
+    t20_to_21 [ F19 ]
+    t21_to_22 [ F20 ]
+    t21_to_22 [ Section_22 ]
+    t22_to_23 [ F21 ]
+    t22_to_23 [ Section_23 ]
+    t23_to_24 [ F22 ]
+    t23_to_24 [ Section_24 ]
+    t24_to_1 [ F23 ]
+End
+
+Sync
+    t1_to_2, t16_to_17, t17_to_18, t24_to_1
+End

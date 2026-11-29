@@ -1,0 +1,38 @@
+Total : 3
+Module : 1
+
+Places
+    Marquage : 5;
+    client_idle_1, client_idle_2
+    Marquage : 0;
+    client_ack_1, client_ack_2, client_request_1, client_request_2, client_waiting_1, client_waiting_2
+End
+Transitions
+    client_receive_1, client_receive_2, client_send_1, client_send_2, lb_receive_client_1, lb_receive_client_2, server_process_1, server_process_2, server_process_3, server_process_4
+End
+Input
+    client_receive_1 [ client_waiting_1 ]
+    client_receive_1 [ client_ack_1 ]
+    client_receive_2 [ client_waiting_2 ]
+    client_receive_2 [ client_ack_2 ]
+    client_send_1 [ client_idle_1 ]
+    client_send_2 [ client_idle_2 ]
+    lb_receive_client_1 [ client_request_1 ]
+    lb_receive_client_2 [ client_request_2 ]
+End
+Output
+    client_receive_1 [ client_idle_1 ]
+    client_receive_2 [ client_idle_2 ]
+    client_send_1 [ client_waiting_1 ]
+    client_send_1 [ client_request_1 ]
+    client_send_2 [ client_waiting_2 ]
+    client_send_2 [ client_request_2 ]
+    server_process_1 [ client_ack_1 ]
+    server_process_2 [ client_ack_2 ]
+    server_process_3 [ client_ack_1 ]
+    server_process_4 [ client_ack_2 ]
+End
+
+Sync
+    lb_receive_client_1, lb_receive_client_2, server_process_1, server_process_2, server_process_3, server_process_4
+End
