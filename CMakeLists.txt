@@ -76,6 +76,18 @@ if(WITH_SPOT)
   list(APPEND executables ros2dss_checker)
 endif()
 
+# jemalloc replaces the malloc of glibc: the construction allocates and frees many small objects (markings, successor
+# arrays, metastates destroyed by the periodic reduction), which fragments the heap of glibc and makes it slow
+find_library(JEMALLOC_LIBRARY jemalloc)
+if(JEMALLOC_LIBRARY)
+  message(STATUS "jemalloc found: ${JEMALLOC_LIBRARY}")
+  foreach(executable ${executables})
+    target_link_libraries(${executable} ${JEMALLOC_LIBRARY})
+  endforeach()
+else()
+  message(WARNING "jemalloc not found: the malloc of glibc is used (slower construction)")
+endif()
+
 install(TARGETS
         ${executables}
         ARCHIVE DESTINATION lib
